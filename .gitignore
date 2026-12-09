@@ -1,0 +1,23 @@
+# Data, fitur, model: disimpan di Google Drive (ukuran besar + lisensi SMP Challenge)
+data/
+features/
+models/
+*.parquet
+*.npy
+*.npz
+*.pkl
+*.joblib
+*.cbm
+*.pt
+*.zip
+
+# Referensi lokal: paper berhak cipta & draf internal tim
+2507.00926v1.pdf
+Rancangan_FP_Datmin_HyperFusion.docx
+
+# Python / Jupyter / Colab
+__pycache__/
+.ipynb_checkpoints/
+catboost_info/
+.venv/
+.env
