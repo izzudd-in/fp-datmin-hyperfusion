@@ -31,11 +31,11 @@ Final Project mata kuliah Data Mining, **Kelompok 2, 5 orang**. Ketentuan dosen:
 - [x] Notebook 00 juga sudah dijalankan di Colab → hasil di Drive bersama `fp-datmin` (`MyDrive/fp-datmin/data/sample_50k/`,
       akun Colab beda dengan pemilik folder, akses lewat shortcut). `images.zip` = 4,20 GB.
 - [x] `docs/rancangan.md` ditulis (menunggu review user, terutama tabel keputusan §11).
-- [x] Notebook 01 EDA dibuat & diuji lokal (builder: `data/_build/build_nb01.py`, di-ignore git). Temuan utama: identitas
+- [x] Notebook 01 EDA dibuat & diuji lokal (builder: `tools/build/build_nb01.py`). Temuan utama: identitas
       user menjelaskan ±91% variansi label → **usulan fold = 5 blok waktu** (±40% user dikenal, sama dengan test);
       Category bergeser musiman train→test (Holiday 20% → 11%); geoacc hanya berarti jika ada geotag.
 - [x] Notebook 02 preprocessing selesai & diuji lokal (varian outlier A = tanpa perlakuan; test SRC LightGBM tabular 0,6705).
-- [x] Notebook 03–07 ditulis (builder `data/_build/build_nb0X.py`, kode bersama `nbcommon.py`). 03 diuji 500 foto;
+- [x] Notebook 03–07 ditulis (builder `tools/build/build_nb0X.py`, kode bersama `nbcommon.py`). 03 diuji 500 foto;
       04 diuji sebagian (9 varian lulus) di data kecil; 05–07 hanya cek sintaks (laptop kekurangan RAM). User memilih
       langsung jalan di Colab. Urutan: 02 → 03 (GPU) → 04, 05, 06 (GPU) paralel → 07.
 - [x] 02 & 03 sudah dijalankan di Colab (akun teman berbeda). Output 03 di Drive diverifikasi 2026-12-10 (salinan di
@@ -50,6 +50,9 @@ Final Project mata kuliah Data Mining, **Kelompok 2, 5 orang**. Ketentuan dosen:
 - [x] 2026-12-10: notebook 00–07, `docs/rancangan.md`, dan CLAUDE.md di-push ke GitHub (commit 5f0ce20). Akun git di device
       ini `kukuhputra08` (sudah jadi collaborator repo `izzudd-in`). `.gitignore` diperluas: `reports/`, `preds/`, `outputs/`,
       checkpoint/model (`*.pth`, `*.ckpt`, `*.h5`, `*.onnx`, `*.safetensors`, `*.bin`) → hasil training tetap di Drive.
+- [x] Builder notebook dipindah dari `data/_build/` (ter-ignore) ke `tools/build/` supaya ikut repo. Notebook dibuat ulang
+      dengan `python tools/build/build_nb0X.py .` dari root repo; **edit builder-nya, bukan .ipynb langsung**, lalu build ulang.
+      Salinan notebook yang sudah dieksekusi (`*_executed.ipynb`) tetap di `data/_build/` (lokal saja, berisi data).
 - [ ] Aplikasi Streamlit (belum dibuat).
 
 User ingin **merancang dulu, belum training**. Training dijalankan di **Google Colab Pro** (GPU). User minta **EDA dan
