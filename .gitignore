@@ -24,3 +24,27 @@ catboost_info/
 
 # Sampel data untuk inspeksi format (jangan di-commit, repo publik)
 probe/
+
+# Hasil training & evaluasi (besar, disimpan di Google Drive)
+reports/
+outputs/
+preds/
+results/
+checkpoints/
+runs/
+logs/
+wandb/
+lightning_logs/
+mlruns/
+*.pth
+*.ckpt
+*.h5
+*.keras
+*.onnx
+*.safetensors
+*.bin
+*.feather
+*.arrow
+*.tar
+*.tar.gz
+*.7z

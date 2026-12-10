@@ -25,7 +25,28 @@ Final Project mata kuliah Data Mining, **Kelompok 2, 5 orang**. Ketentuan dosen:
 
 - [x] Diskusi pemahaman paper, dataset, dan ketentuan.
 - [x] Repo GitHub publik: https://github.com/izzudd-in/fp-datmin-hyperfusion (README, .gitignore, file ini).
-- [ ] **Berikutnya:** inspeksi data asli di device ini (lihat §7), lalu tulis `docs/rancangan.md` (rancangan lengkap) → minta user cek.
+- [x] Inspeksi data asli di device ini (hasil di §4, "Hasil inspeksi").
+- [x] Notebook 00 (download & sampling) dibuat dan sudah diuji pada 1 shard. Download penuh dijalankan di lokal
+      (folder `data/` di repo, di-ignore git); setelah selesai, hasilnya di-upload ke Drive.
+- [x] Notebook 00 juga sudah dijalankan di Colab → hasil di Drive bersama `fp-datmin` (`MyDrive/fp-datmin/data/sample_50k/`,
+      akun Colab beda dengan pemilik folder, akses lewat shortcut). `images.zip` = 4,20 GB.
+- [x] `docs/rancangan.md` ditulis (menunggu review user, terutama tabel keputusan §11).
+- [x] Notebook 01 EDA dibuat & diuji lokal (builder: `data/_build/build_nb01.py`, di-ignore git). Temuan utama: identitas
+      user menjelaskan ±91% variansi label → **usulan fold = 5 blok waktu** (±40% user dikenal, sama dengan test);
+      Category bergeser musiman train→test (Holiday 20% → 11%); geoacc hanya berarti jika ada geotag.
+- [x] Notebook 02 preprocessing selesai & diuji lokal (varian outlier A = tanpa perlakuan; test SRC LightGBM tabular 0,6705).
+- [x] Notebook 03–07 ditulis (builder `data/_build/build_nb0X.py`, kode bersama `nbcommon.py`). 03 diuji 500 foto;
+      04 diuji sebagian (9 varian lulus) di data kecil; 05–07 hanya cek sintaks (laptop kekurangan RAM). User memilih
+      langsung jalan di Colab. Urutan: 02 → 03 (GPU) → 04, 05, 06 (GPU) paralel → 07.
+- [x] 02 & 03 sudah dijalankan di Colab (akun teman berbeda). Output 03 di Drive diverifikasi 2026-12-10 (salinan di
+      `data/drive_check/`): 50.000 baris, urutan Pid = base, tanpa NaN, embedding ter-normalisasi, Ridge fold 0 SRC
+      gambar 0,340 / teks 0,498. **Masalah:** semua folder `reports/figures/0X_*` di Drive kosong (PNG tidak tersimpan);
+      `reports/02_scenario_preprocessing.csv` ganda (02 dijalankan 2×).
+- [x] Cek Drive 2026-12-10 ±09:45: 04 tabel selesai (test SRC semua fitur 0,7088) tapi belum ada `ablation.png`,
+      `shap.png`, `preds/lgbm_all_ablation_*`; 05 selesai (rekomendasi "tanpa", lengkap dengan 4 PNG); 06 sedang jalan.
+      PNG hanya ada untuk 01 & 05 (kode savefig identik) → dugaan masalah sinkron Drive karena beberapa runtime
+      Colab satu akun jalan bersamaan (folder/pkl jadi ganda).
+- [ ] **Berikutnya:** user jalankan 02–07 di Colab, perbaiki error yang muncul, isi ringkasan; lalu Streamlit + laporan.
 - [ ] Setelah rancangan disetujui: buat notebook 00–07 + aplikasi Streamlit.
 
 User ingin **merancang dulu, belum training**. Training dijalankan di **Google Colab Pro** (GPU). User minta **EDA dan
@@ -69,6 +90,27 @@ Photo Count 2.66, Tag Number 2.25. Prediksi model cenderung konservatif di skor 
   Tulis sebagai keterbatasan di laporan. Hasil kita kemungkinan di bawah angka paper, dan itu wajar.
 - Lokasi sangat sparse (hanya ±6–10% postingan punya koordinat). Kategori level-1 timpang.
 - Data, fitur, dan model **tidak boleh di-commit** (ukuran + lisensi SMP Challenge); simpan di Google Drive.
+
+### Hasil inspeksi data di device ini (2026-12-10)
+
+- `D:\FP DATA MINING\` berisi **format asli SMP Challenge (JSON)**, bukan parquet HF: `train_allmetadata_json.zip`
+  (metadata + `train_label.txt`, tanpa foto) dan data test (JSON + `SMP_test_images.zip`). **Foto train tidak ada**,
+  jadi foto diambil dari parquet HF.
+- Parquet HF dan JSON **identik**: urutan baris sama (shard 0 = baris 0–6652 di JSON), `Pid`/label/`Postdate`/path sama.
+  Karena itu sampling dihitung dari JSON (salinannya di `data/raw_meta/`). Membaca kolom metadata dari parquet lewat
+  HTTP terlalu lambat (±5 menit/shard).
+- Parquet: 49 shard train, ±6.650 baris/shard, 67 row group/shard. `image` = struct {bytes, path}. Semua shard
+  memuat ≥900 baris sampel, jadi semua shard harus di-download (±1 jam di internet rumah, ±6,5 MB/s).
+- Nilai kosong: `Longitude` = `""`, `Latitude`/`Geoaccuracy` = `"0"` (±88% kosong); `timezone_*`,
+  `photo_firstdate` (hampir selalu), `user_description`, `location_description` = `None`; `Pathalias` berisi string
+  `"None"`; ada `Title` `""`. Karakter non-ASCII di judul hilang di sumber (mis. "Bayern Mnchen").
+- Rentang `Postdate` 28 Feb 2015 – 29 Feb 2016. Foto asli kecil (sisi terpanjang ≤500 px, hampir semua RGB JPEG),
+  jadi disimpan byte aslinya tanpa resize.
+- Sampel 50k (`np.linspace` di urutan waktu ≈ setiap baris ke-6,1): train 28 Feb 2015 – 17 Jan 2016, test
+  17 Jan – 29 Feb 2016 (data makin padat di akhir periode); 14.353 user, 5.624 punya ≥2 postingan, 40,5% postingan
+  test berasal dari user yang juga ada di train.
+- Notebook `notebooks/00_download_sampling.ipynb` → `data/sample_50k/` (`sample_index.csv`, `metadata.parquet`,
+  `images/`, `images.zip`). Bisa dijalankan di lokal maupun di Colab, dan bisa dilanjutkan kalau terputus (`_parts/`).
 
 ## 5. Keputusan & usulan
 
