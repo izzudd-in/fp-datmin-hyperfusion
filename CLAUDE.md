@@ -47,7 +47,10 @@ Final Project mata kuliah Data Mining, **Kelompok 2, 5 orang**. Ketentuan dosen:
       PNG hanya ada untuk 01 & 05 (kode savefig identik) → dugaan masalah sinkron Drive karena beberapa runtime
       Colab satu akun jalan bersamaan (folder/pkl jadi ganda).
 - [ ] **Berikutnya:** user jalankan 02–07 di Colab, perbaiki error yang muncul, isi ringkasan; lalu Streamlit + laporan.
-- [ ] Setelah rancangan disetujui: buat notebook 00–07 + aplikasi Streamlit.
+- [x] 2026-12-10: notebook 00–07, `docs/rancangan.md`, dan CLAUDE.md di-push ke GitHub (commit 5f0ce20). Akun git di device
+      ini `kukuhputra08` (sudah jadi collaborator repo `izzudd-in`). `.gitignore` diperluas: `reports/`, `preds/`, `outputs/`,
+      checkpoint/model (`*.pth`, `*.ckpt`, `*.h5`, `*.onnx`, `*.safetensors`, `*.bin`) → hasil training tetap di Drive.
+- [ ] Aplikasi Streamlit (belum dibuat).
 
 User ingin **merancang dulu, belum training**. Training dijalankan di **Google Colab Pro** (GPU). User minta **EDA dan
 preprocessing benar-benar bagus**, dan **pemilihan/setting model juga solid**. Output kode: **notebook .ipynb**.
