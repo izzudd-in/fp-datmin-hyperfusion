@@ -115,8 +115,23 @@ Final Project mata kuliah Data Mining, **Kelompok 2, 5 orang**. Ketentuan dosen:
       (tanpa DOI); isi Wang dkk. 2023 & Liu dkk. 2023 hanya dari judul (teks terkunci lisensi).
       04/05/06 boleh paralel: folder bersama (features/models/preds/reports/figures) sudah dibuat 02; tiap notebook punya
       subfolder figur sendiri; kalau PNG hilang, jalankan ulang notebook itu (hasil di-cache pkl).
-- [ ] **Berikutnya:** user jalankan 00 → 08 satu per satu di Colab pribadi; perbaiki error; isi ulang Ringkasan 03–07
-      + teks app + Bab 5/Abstrak/Kesimpulan laporan dari `reports/*.csv`.
+- [x] 2026-12-12 ±14:15 WIB: hasil 00–05 di `SEM7/fp-datmin-50k` dicek (notebook diunduh lewat konektor Drive, output
+      di-parse): **tanpa error, semua PNG & CSV tersimpan**, sumber notebook = repo. Test temporal 10k: 02 A0 0,6705 → A 0,7088
+      (B/C sama → A; CV acak 0,896 vs test 0,710). 03 CLIP ViT-L/14 OK (92 foto/s). 04 semua fitur **0,7414**/1,1968
+      (v2 ViT-B/16: 0,7354); Δ: −metadata −0,120, −riwayat user −0,077, −teks −0,027, −visual −0,011, −geo −0,003, cross-modal
+      +0,001. 05 "tanpa" terbaik (semua perlakuan ΔSRC ≈ −0,005, CI tidak memuat 0; MAE ekstrem membaik). 06 (sedang jalan,
+      TabNet): LightGBM tuned CV 0,7462 / test 0,7416 (default 0,7414 → tuning hampir tak menambah di test; CV-nya sedikit
+      optimistis karena Optuna memakai fold yang sama), CatBoost 0,7379, XGB 0,7358, **MLP co-attn test 0,7437** (CV 0,7399),
+      FT-Transformer 0,7176 (48 mnt). Membuka notebook yang sedang jalan di tab kedua memicu "Automatic saving failed" di tab itu.
+- [x] 2026-12-12 ±14:45 WIB: **run 00–08 di Colab pribadi selesai semua, tanpa error** (06–08 dicek: sumber = repo, PNG
+      tersimpan). 06: TabNet CV 0,7175 / test 0,7339 (20 mnt). 07 (test SRC/MAE): single terbaik (LightGBM) 0,7416/1,1945;
+      rata-rata 0,7465/1,1937; weighted avg 0,7509/**1,1874** (bobot terbesar MLP 0,43, LightGBM 0,31); stacking Ridge
+      0,7511/1,1972; LightGBM-meta 0,7507/1,1958; context-aware 0,7514/1,1922 (test tertinggi, CV lebih rendah).
+      **FINAL (CV SRC tertinggi) = stacking ElasticNet 0,7511/1,1972** (ΔSRC vs single +0,0094 CI [0,0068; 0,0119];
+      ΔMAE +0,003 tidak signifikan) → di atas paper 0,7324/1,2402 (protokol beda). User lama SRC 0,864, user baru 0,661;
+      std prediksi/std label 0,872 (konservatif). 08: `app_bundle.zip` 228 MB, validasi bundle OK.
+- [ ] **Berikutnya:** ekstrak `app_bundle.zip` ke `app/bundle/` + jalankan test app; isi ulang Ringkasan 03–07 (hapus
+      banner STALE) + teks app (`FINAL`, `SCENARIOS`) + Bab 5/Abstrak/Kesimpulan laporan dari angka di atas.
 
 User ingin **merancang dulu, belum training**. Training dijalankan di **Google Colab Pro** (GPU). User minta **EDA dan
 preprocessing benar-benar bagus**, dan **pemilihan/setting model juga solid**. Output kode: **notebook .ipynb**.

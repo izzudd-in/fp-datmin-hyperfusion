@@ -35,7 +35,9 @@ def check_tabular():
         if c in CATS:
             ok = (app[c].astype(str).values == PAR[c].astype(str).values).all()
         else:
-            ok = np.allclose(app[c].astype(float).values, PAR[c].astype(float).values, atol=1e-6, equal_nan=True)
+            # uh_std di training memakai rumus jumlah kuadrat (cumsum) → galat pembulatan s/d ~4e-5 saat variansi ≈ 0
+            atol = 1e-4 if c == 'uh_std' else 1e-6
+            ok = np.allclose(app[c].astype(float).values, PAR[c].astype(float).values, atol=atol, equal_nan=True)
         if not ok:
             bad.append(c)
     assert not bad, f'kolom berbeda dari training: {bad}'
@@ -96,7 +98,8 @@ def _embeddings(pid):
 def check_multimodal():
     pids = PAR.Pid.unique()
     rows = []
-    for pid in pids:
+    for i, pid in enumerate(pids, 1):
+        print(f'  multimodal: CLIP {i}/{len(pids)}', end='\r', flush=True)
         _, img, txt, text_clip = _embeddings(pid)
         post = core.example_inputs(pid, B)[0]
         rows.append(core.multimodal_features(img, txt, text_clip, post, B))
@@ -118,7 +121,8 @@ def check_predict():
     pids = PAR.Pid.unique()
     clip = core.ClipEncoder(B.feat['clip_model']) if _CLIP is None else _CLIP
     scores = []
-    for pid in pids:
+    for i, pid in enumerate(pids, 1):
+        print(f'  predict: {i}/{len(pids)}', end='\r', flush=True)
         post, profile, activity, photo = core.example_inputs(pid, B)
         out = core.predict(core.build_rows(post, profile, activity, photo, B, clip), B)
         assert abs(sum(out['contrib'].values()) + out['base_value'] - out['score']) < 1e-6, out
