@@ -48,3 +48,6 @@ mlruns/
 *.tar
 *.tar.gz
 *.7z
+
+# aplikasi Streamlit: bundle data & model dari notebook 08 (lisensi + ukuran)
+app/bundle/
