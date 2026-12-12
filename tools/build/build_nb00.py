@@ -21,36 +21,38 @@ semua notebook lain memakai hasilnya.
    dan distribusinya mirip data penuh.
 3. **40.000 terlama = `train`** (nanti 5-fold CV di dalamnya), **10.000 terbaru = `test`** (holdout temporal).
 
-**Kenapa urutan waktu dihitung dari JSON?** Membaca kolom `Postdate` langsung dari server HF butuh ±5 menit/shard.
-Metadata resmi SMP Challenge (`train_allmetadata_json.zip`, 71 MB) berisi data yang **identik** dengan parquet HF
-(urutan baris, `Pid`, label, `Postdate` sudah dicek sama persis), jadi sampling dihitung dari file itu.
-Kalau file JSON tidak ada, notebook otomatis membaca metadata dari parquet (lebih lama).
+**Metadata seluruh 305 ribu postingan** (`Pid`, `Uid`, `Postdate`, `label`, `Title`, `Alltags`) dibaca dulu untuk
+sampling, lalu disimpan sebagai `raw_meta/full_meta.parquet` (dipakai notebook 02 untuk riwayat user). Sumbernya:
+- `raw_meta/train_allmetadata_json.zip` (metadata resmi SMP Challenge, 71 MB) **kalau ada di Drive**: cepat. Isinya
+  **identik** dengan parquet HF (urutan baris, `Pid`, label, `Postdate` sudah dicek sama persis).
+- kalau tidak ada: semua 49 shard parquet (±26 GB) di-download dulu ke disk Colab, lalu kolom metadatanya dibaca.
+  Di Colab ini hanya ±10–20 menit tambahan, jadi file JSON **tidak wajib**.
 
 **Output** (di `data/sample_50k/`, tidak di-commit):
 
 | File | Isi |
 |---|---|
+| `../raw_meta/full_meta.parquet` | metadata ringkas seluruh 305.613 postingan train (untuk riwayat user di notebook 02) |
 | `sample_index.csv` | daftar `Pid` terpilih + `t_rank` (urutan waktu) + `split` |
 | `metadata.parquet` | 25 kolom metadata asli (masih string, parsing di notebook 02) + info ukuran gambar asli + `split` |
 | `images/{Pid}.jpg` | foto; foto asli SMP sudah kecil (sisi terpanjang ≤500 px) sehingga disimpan **byte aslinya**. Hanya yang >512 px / bukan RGB JPEG yang dikonversi (JPEG q=90, kolom `img_reencoded`) |
 | `images.zip` | folder `images/` dalam satu file → untuk upload ke Google Drive |
 
-**Cara menjalankan:** lokal (Jupyter/VS Code, dari folder `notebooks/`) atau Google Colab.
-Butuh login HuggingFace: lokal `hf auth login` di terminal; Colab: Secret `HF_TOKEN`.
+**Cara menjalankan:** Google Colab (disarankan) atau lokal (Jupyter/VS Code, dari folder `notebooks/`).
+Butuh login HuggingFace: Colab lewat Secret `HF_TOKEN`; lokal `hf auth login` di terminal.
 """)
 
 md(r"""
 ### Menjalankan di Google Colab
 
-1. **Runtime → Change runtime type → CPU** sudah cukup (tidak perlu GPU; yang berat hanya download).
-2. Panel 🔑 **Secrets** → tambah `HF_TOKEN` (token Read HuggingFace) → aktifkan *Notebook access*.
-3. *(Disarankan)* upload `train_allmetadata_json.zip` ke Drive:
-   `MyDrive/fp-datmin/data/raw_meta/train_allmetadata_json.zip`.
-   Kalau tidak ada, notebook tetap jalan: semua 49 shard (±26 GB) di-download dulu ke `/content` untuk membaca
-   metadata, lalu baru diproses.
+1. **Runtime → Change runtime type → CPU** sudah cukup (tidak perlu GPU; yang berat hanya download). ±1–1,5 jam.
+2. Akun HuggingFace harus sudah menyetujui lisensi dataset `smpchallenge/SMP-Image` (isi formulir di halaman dataset).
+   Panel 🔑 **Secrets** → tambah `HF_TOKEN` (token *Read*) → aktifkan *Notebook access*.
+3. *(Opsional, hasil sama persis)* kalau ada, upload `train_allmetadata_json.zip` ke
+   `MyDrive/SEM7/fp-datmin-50k/data/raw_meta/train_allmetadata_json.zip`. Subfolder `data/` dibuat otomatis.
 4. **Runtime → Run all.** Izinkan akses Google Drive saat diminta.
-5. Hasil tersimpan langsung di `MyDrive/fp-datmin/data/sample_50k/`. Kalau runtime terputus,
-   jalankan ulang semua sel: shard yang fotonya sudah lengkap dilewati.
+5. Hasil tersimpan langsung di `MyDrive/SEM7/fp-datmin-50k/data/`. Kalau runtime terputus, *Run all* lagi: shard yang fotonya
+   sudah lengkap dilewati.
 """)
 
 md("## 1. Konfigurasi")
@@ -72,21 +74,17 @@ JPEG_QUALITY = 90
 SHARDS       = None      # None = semua shard; mis. [0] untuk uji cepat 1 shard
 KEEP_RAW     = False     # True = shard parquet tidak dihapus setelah diproses
 REPO_ID      = 'smpchallenge/SMP-Image'
-DRIVE_ROOT   = '/content/drive/MyDrive/fp-datmin'   # folder Drive bersama (lewat shortcut di My Drive)
+DRIVE_ROOT   = '/content/drive/MyDrive/SEM7/fp-datmin-50k'   # folder Drive tempat semua data & hasil
 # --------------------------------------------
 
-IN_COLAB = 'google.colab' in sys.modules
+IN_COLAB = 'google.colab' in sys.modules or 'COLAB_RELEASE_TAG' in os.environ
 if IN_COLAB:
     from google.colab import drive, userdata
     drive.mount('/content/drive')
     os.environ['HF_TOKEN'] = userdata.get('HF_TOKEN')
-    if not Path(DRIVE_ROOT).exists():
-        raise FileNotFoundError(
-            f'{DRIVE_ROOT} tidak ditemukan. Di akun Google yang dipakai Colab: buka "Shared with me" → '
-            'klik kanan folder bersama → Organize → Add shortcut → My Drive, lalu jalankan ulang sel ini.')
     DATA_DIR = Path(DRIVE_ROOT) / 'data'
     RAW_DIR  = Path('/content/hf_raw')                        # shard mentah: disk lokal Colab, bukan Drive
-    IMG_DIR  = Path(f'/content/sample_{N_SAMPLE // 1000}k_images')  # ribuan file kecil: lambat kalau langsung ke Drive
+    IMG_DIR  = Path(f'/content/sample_{N_SAMPLE // 1000}k/images')  # ribuan file kecil lambat ditulis ke Drive → zip di akhir
 else:
     ROOT = Path.cwd().parent if Path.cwd().name == 'notebooks' else Path.cwd()
     DATA_DIR = ROOT / 'data'
@@ -97,8 +95,9 @@ if not IN_COLAB:
     IMG_DIR = SAMPLE_DIR / 'images'
 PART_DIR = SAMPLE_DIR / '_parts'          # hasil per shard → bisa dilanjutkan kalau terputus
 JSON_ZIP = DATA_DIR / 'raw_meta' / 'train_allmetadata_json.zip'
+FULL_META = DATA_DIR / 'raw_meta' / 'full_meta.parquet'
 
-for d in (RAW_DIR, SAMPLE_DIR, IMG_DIR, PART_DIR):
+for d in (RAW_DIR, SAMPLE_DIR, IMG_DIR, PART_DIR, FULL_META.parent):
     d.mkdir(parents=True, exist_ok=True)
 
 from huggingface_hub import HfApi, hf_hub_download
@@ -120,31 +119,41 @@ print(f'{len(train_files)} shard train, total {sum(sz for _, sz in train_files) 
 md("""
 ## 3. Metadata seluruh data train (untuk sampling)
 
-Hanya kolom yang dibutuhkan untuk sampling: `Pid`, `Uid`, `Postdate`, `label`.
+Kolom `Pid`, `Uid`, `Postdate`, `label` (untuk sampling) + `Title`, `Alltags` (untuk riwayat user di notebook 02).
 `row` = posisi baris asli (urutan JSON = urutan parquet HF), dipakai sebagai pemecah seri kalau `Postdate` sama.
 """)
 code(r"""
+META_COLS = ['Pid', 'Uid', 'Postdate', 'label', 'Title', 'Alltags']
+
 def load_meta_from_json(path):
     z = zipfile.ZipFile(path)
     base = 'train_allmetadata_json/'
     ts = pd.DataFrame(json.load(z.open(base + 'train_temporalspatial_information.json')))
     lab = pd.read_csv(z.open(base + 'train_label.txt'), header=None, names=['label'])
+    tx = pd.DataFrame(json.load(z.open(base + 'train_text.json')))[['Pid', 'Title', 'Alltags']]
     assert len(ts) == len(lab)
-    return pd.DataFrame({'Pid': ts['Pid'].astype(str), 'Uid': ts['Uid'],
-                         'Postdate': ts['Postdate'], 'label': lab['label']})
+    meta = pd.DataFrame({'Pid': ts['Pid'].astype(str), 'Uid': ts['Uid'], 'Postdate': ts['Postdate'], 'label': lab['label']})
+    return meta.merge(tx.assign(Pid=tx['Pid'].astype(str)), on='Pid', how='left', validate='1:1')   # urutan JSON tetap
 
 def load_meta_from_parquet():
-    # Cadangan jika JSON tidak ada: download semua shard dulu (cocok di Colab, disk ±26 GB).
+    # Tanpa JSON: download semua shard dulu (disk Colab cukup untuk ±26 GB); shard dipakai lagi di bagian 5.
     parts = []
     for fname, _ in tqdm(train_files, desc='baca metadata parquet'):
         local = hf_hub_download(REPO_ID, fname, repo_type='dataset', local_dir=RAW_DIR)
-        parts.append(pq.read_table(local, columns=['Pid', 'Uid', 'Postdate', 'label']).to_pandas())
+        parts.append(pq.read_table(local, columns=META_COLS).to_pandas())
     return pd.concat(parts, ignore_index=True)
 
-full = load_meta_from_json(JSON_ZIP) if JSON_ZIP.exists() else load_meta_from_parquet()
+if FULL_META.exists():
+    full = pd.read_parquet(FULL_META)
+else:
+    full = load_meta_from_json(JSON_ZIP) if JSON_ZIP.exists() else load_meta_from_parquet()
+    full['Pid'] = full['Pid'].astype(str)
+    full['Postdate'] = pd.to_numeric(full['Postdate'])
+    full['label'] = full['label'].astype('float64')
+    full.to_parquet(FULL_META, index=False)
 full['row'] = np.arange(len(full))
-full['Postdate'] = pd.to_numeric(full['Postdate'])
 
+print('sumber           :', 'JSON zip' if JSON_ZIP.exists() else 'parquet HF', '→', FULL_META)
 print('jumlah postingan :', len(full))
 print('Pid duplikat     :', full['Pid'].duplicated().sum())
 print('rentang waktu    :', pd.to_datetime(full['Postdate'].min(), unit='s'), '→',
@@ -331,10 +340,10 @@ else:
 md("""
 ## Langkah berikutnya
 
-- **Lokal:** upload `data/sample_50k/metadata.parquet`, `sample_index.csv`, dan `images.zip` ke folder Drive bersama
-  `MyDrive/fp-datmin/data/sample_50k/`.
-- **Colab:** file sudah langsung ada di Drive.
-- Lanjut ke `01_eda.ipynb`.
+- **Colab:** file sudah langsung ada di Drive (`MyDrive/SEM7/fp-datmin-50k/data/`).
+- **Lokal:** upload `data/raw_meta/full_meta.parquet` ke `MyDrive/SEM7/fp-datmin-50k/data/raw_meta/`, dan
+  `data/sample_50k/metadata.parquet`, `sample_index.csv`, `images.zip` ke `MyDrive/SEM7/fp-datmin-50k/data/sample_50k/`.
+- Lanjut ke `01_eda.ipynb` dan `02_preprocessing.ipynb` (keduanya hanya butuh hasil notebook ini).
 """)
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={

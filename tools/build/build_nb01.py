@@ -34,9 +34,9 @@ md(r"""
 | J | Train vs test | apakah distribusi bergeser? |
 | K | Ringkasan | temuan → tindakan di preprocessing, fitur, dan model |
 
-**Menjalankan di Colab:** runtime **CPU** cukup. Folder Drive bersama harus sudah di-*Add shortcut* ke My Drive
-(sama seperti notebook 00). Foto di-unzip dulu ke `/content` (±1–2 menit). Semua grafik juga disimpan ke
-`data/reports/figures/01_eda/` untuk laporan.
+**Menjalankan di Colab:** runtime **CPU** cukup (±10–15 menit) · butuh hasil notebook 00 di `MyDrive/SEM7/fp-datmin-50k/data/`.
+*Runtime → Run all*, izinkan akses Google Drive. Foto di-unzip dulu ke `/content` (±1–2 menit). Semua grafik juga
+disimpan ke `data/reports/figures/01_eda/` untuk laporan.
 """)
 
 md("## 0. Konfigurasi & memuat data")
@@ -55,16 +55,15 @@ warnings.filterwarnings('ignore')
 N_SAMPLE    = 50_000
 SEED        = 42
 N_IMG_STATS = 10_000     # jumlah foto train untuk statistik visual (bagian H); None = semua
-DRIVE_ROOT  = '/content/drive/MyDrive/fp-datmin'
+DRIVE_ROOT  = '/content/drive/MyDrive/SEM7/fp-datmin-50k'
 # --------------------------------------------
 
-IN_COLAB = 'google.colab' in sys.modules
+IN_COLAB = 'google.colab' in sys.modules or 'COLAB_RELEASE_TAG' in os.environ
 if IN_COLAB:
     from google.colab import drive
     drive.mount('/content/drive')
-    if not Path(DRIVE_ROOT).exists():
-        raise FileNotFoundError(f'{DRIVE_ROOT} tidak ditemukan: buat shortcut folder bersama di My Drive dulu.')
     DATA_DIR = Path(DRIVE_ROOT) / 'data'
+    assert DATA_DIR.exists(), f'{DATA_DIR} tidak ada: jalankan notebook 00 dulu'
 else:
     ROOT = Path.cwd().parent if Path.cwd().name == 'notebooks' else Path.cwd()
     DATA_DIR = ROOT / 'data'

@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 import nbformat as nbf
 sys.path.insert(0, str(Path(__file__).parent))
-from nbcommon import SETUP, LOAD
+from nbcommon import SETUP, LOAD, STALE
 
 cells = []
 md = lambda s: cells.append(nbf.v4.new_markdown_cell(s.strip()))
@@ -12,7 +12,9 @@ code = lambda s: cells.append(nbf.v4.new_code_cell(s.strip()))
 md(r"""
 # 07 — Skenario 3 (wajib): Ensemble Learning + Analisis Hasil
 
-**Penanggung jawab:** Anggota 5 · **Runtime Colab:** CPU · ±5–10 menit · **Dijalankan setelah notebook 06 selesai**
+**Penanggung jawab:** Anggota 5 · **Runtime Colab:** CPU · ±5–10 menit · **Butuh:** hasil notebook 02, 03, dan 06
+
+*Run all*, izinkan akses Google Drive.
 
 Bahan: prediksi **OOF** (out-of-fold) dan prediksi **test** dari 6 model notebook 06. Karena OOF dibuat dengan fold
 yang sama, ensemble bisa dilatih di OOF tanpa kebocoran.
@@ -91,6 +93,7 @@ def fp_lgb(X, y, Xa):
 # Konteks untuk context-aware stacking. Untuk baris OOF fold k, fitur target-encoding diambil dari peran 'val' model k
 # (sama persis dengan yang "dilihat" model dasar saat memprediksi baris itu); untuk test dari peran 'test' model 'full'.
 CTX = ['Category_cat', 'user_te_count', 'user_te_std', 'user_prev_posts_log', 'has_prev_post', 'sim_img_txt', 'n_tags', 'has_geo']
+CTX += ['uh_count_log', 'uh_gap_log']                                          # riwayat user 305k
 ctx_tr = pd.concat([get_split(k, CTX)['val'][0] for k in range(N_FOLDS)])
 ctx_tr = ctx_tr.loc[data.index[IS_TR]]                       # urutkan sesuai urutan baris train
 ctx_te = get_split('full', CTX)['test'][0]
@@ -237,10 +240,61 @@ print('tersimpan:', MODEL_DIR / 'final_ensemble.pkl', '|', PRED_DIR / 'final_tes
 md(r"""
 ## 6. Ringkasan & kesimpulan
 
-*(isi setelah dijalankan)*
-- Metode ensemble terbaik dan seberapa besar peningkatannya dibanding model tunggal (dengan CI).
-- Kelompok yang paling sulit diprediksi: user baru, skor ekstrem, kategori tertentu.
-- Perbandingan dengan paper dan keterbatasan (tidak ada follower/views, sampel 50 ribu, tanpa pseudo-labeling).
+""" + STALE + r"""**Perbandingan metode ensemble** (6 base model dari notebook 06, fold sama; ΔSRC/ΔMAE vs single terbaik dengan bootstrap
+berpasangan)
+
+| Metode | CV SRC | test SRC [CI 95%] | test MAE | ΔSRC [CI 95%] | ΔMAE [CI 95%] |
+|---|---|---|---|---|---|
+| single terbaik (LightGBM) | 0,7412 | 0,7354 [0,724; 0,746] | 1,2103 | – | – |
+| rata-rata sederhana | 0,7538 | 0,7438 [0,733; 0,754] | 1,2000 | +0,0084 [0,006; 0,011] | −0,010 [−0,016; −0,005] |
+| weighted average | 0,7554 | **0,7445** [0,733; 0,755] | **1,1961** | +0,0091 [0,007; 0,011] | −0,014 [−0,019; −0,009] |
+| stacking Ridge | 0,7560 | 0,7443 [0,733; 0,755] | 1,2065 | +0,0089 [0,007; 0,011] | −0,004 [−0,009; 0,001] |
+| **stacking ElasticNet (akhir)** | **0,7560** | 0,7443 [0,733; 0,755] | 1,2065 | +0,0089 [0,007; 0,011] | −0,004 [−0,009; 0,001] |
+| stacking LightGBM | 0,7520 | 0,7435 [0,732; 0,754] | 1,2063 | +0,0081 [0,006; 0,010] | −0,004 [−0,010; 0,001] |
+| context-aware stacking | 0,7481 | 0,7435 [0,732; 0,754] | 1,2051 | +0,0081 [0,006; 0,010] | −0,005 [−0,011; 0,000] |
+
+**Perbandingan dengan paper HyperFusion**
+
+| | SRC | MAE |
+|---|---|---|
+| paper: HyperFusion lengkap | 0,7324 | 1,2402 |
+| paper: tanpa ensemble | 0,7253 | 1,2631 |
+| **kita: stacking ElasticNet** | **0,7443** | **1,2065** |
+| kita: single terbaik (LightGBM) | 0,7354 | 1,2103 |
+
+**Kesimpulan:**
+1. **Semua metode ensemble lebih baik dari model tunggal secara signifikan**: ΔSRC +0,008 s.d. +0,009, dan CI tidak
+   memuat nol. Metode akhir dipilih berdasarkan CV SRC (bukan test): **stacking ElasticNet**, test SRC 0,7443 dan
+   MAE 1,2065. Weighted average memberi MAE test sedikit lebih kecil (1,1961), tetapi memilih metode berdasarkan test
+   berarti "mengintip" data uji, jadi pilihan tetap mengikuti CV. Bedanya pun di dalam CI.
+2. **Bobot ensemble menunjukkan nilai keragaman.** Weighted average memberi bobot terbesar ke MLP co-attention (0,29)
+   dan LightGBM (0,27), lalu XGBoost 0,16, CatBoost 0,14, TabNet 0,12, FT-Transformer 0,03. MLP mendapat bobot
+   terbesar meskipun bukan model tunggal terbaik, karena kesalahannya paling berbeda dari model boosting.
+3. **Context-aware stacking tidak menambah apa-apa** dibanding stacking linear: informasi kategori dan riwayat user
+   sudah dipakai oleh base model, sehingga meta-model tidak mendapat petunjuk baru.
+4. **Dibanding paper**: hasil akhir kita (SRC 0,7443, MAE 1,2065) **di atas** HyperFusion (0,7324; 1,2402), dan
+   peningkatan dari ensemble serupa (+0,009 vs +0,007 di paper). **Catatan penting:** protokolnya tidak identik. Paper
+   diuji pada test set resmi SMP Challenge dengan seluruh data latih, sedangkan kita memakai holdout temporal 10.000
+   postingan terbaru dari sampel 50.000. Jadi angka ini menunjukkan pipeline kita setara atau lebih baik *pada protokol
+   evaluasi kita*, bukan peringkat di leaderboard resmi.
+5. **Kelompok yang paling sulit diprediksi:**
+   - **User baru** (59,5% postingan test): SRC 0,650, MAE 1,415, sedangkan user lama SRC 0,860, MAE 0,900. User yang
+     sama sekali tidak punya riwayat di seluruh dataset hanya SRC ±0,59.
+   - **Skor ekstrem**: prediksi konservatif (std prediksi = 0,857 × std label). Desil paling sepi diprediksi terlalu
+     tinggi (bias ±+1,7) dan desil paling populer terlalu rendah (bias ±−1,2); MAE bawah 1,75, MAE atas 1,57.
+   - **Kategori**: terbaik Urban (0,87), Family (0,85), Fashion & Electronics (0,82); tersulit Holiday&Celebrations
+     (0,61), Entertainment (0,63), Travel&Active&Sports (0,66). Holiday juga kategori yang paling bergeser musiman
+     (20% postingan train → 11% test), dan popularitas konten acara sangat bergantung pada momen.
+
+**Keterbatasan**
+- Tidak ada data follower, following, dan views user (padahal termasuk 5 fitur teratas paper); diganti riwayat
+  popularitas user yang dihitung kausal dan fold-safe.
+- Hanya sampel 50.000 dari 305.613 postingan berlabel (1/6) karena keterbatasan waktu & komputasi.
+- Tanpa pseudo-labeling (butuh ekstraksi CLIP 180 ribu foto test; di paper hanya +0,004 SRC).
+- Protokol evaluasi berbeda dengan paper (lihat poin 4).
+
+**Saran pengembangan**: pseudo-labeling pada data test tak berlabel, sampel lebih besar (100 ribu / data penuh),
+tuning hyperparameter base model, fine-tuning CLIP, dan varian LDS (notebook 05) bila fokusnya mendeteksi postingan viral.
 """)
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={'kernelspec': {'name': 'python3', 'display_name': 'Python 3', 'language': 'python'},

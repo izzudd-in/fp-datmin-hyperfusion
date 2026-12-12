@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 import nbformat as nbf
 sys.path.insert(0, str(Path(__file__).parent))
-from nbcommon import SETUP, LOAD, LGB
+from nbcommon import SETUP, LOAD, LGB, STALE
 
 cells = []
 md = lambda s: cells.append(nbf.v4.new_markdown_cell(s.strip()))
@@ -12,7 +12,9 @@ code = lambda s: cells.append(nbf.v4.new_code_cell(s.strip()))
 md(r"""
 # 05 — Skenario 1: Penanganan Data Tidak Seimbang (Imbalanced Regression)
 
-**Penanggung jawab:** Anggota 3 · **Runtime Colab:** CPU (High-RAM disarankan) · ±30–45 menit
+**Penanggung jawab:** Anggota 3 · **Runtime Colab:** CPU (High-RAM disarankan) · ±30–45 menit ·
+**Butuh:** hasil notebook 02 & 03. *Run all*, izinkan akses Google Drive. Kalau terputus, *Run all* lagi: varian yang
+sudah selesai dimuat dari cache.
 
 **Masalah:** label padat di skor 5–10, sedangkan postingan sangat sepi (≤ P10) dan sangat populer (≥ P90) jarang.
 Model cenderung "main aman" dan menebak ke tengah, sehingga error di kedua ujung besar (paper HyperFusion juga
@@ -215,8 +217,25 @@ for n, r in results.items():
 md(r"""
 ## 6. Ringkasan
 
-*(isi setelah dijalankan: varian mana yang menurunkan error di ujung, berapa harga di SRC/MAE keseluruhan, dan
-rekomendasi untuk model akhir)*
+""" + STALE + r"""LightGBM tetap (257 fitur, parameter sama). Perlakuan hanya pada fold latih; validasi dan test tidak diubah.
+
+| Varian | CV SRC | test SRC | ΔSRC vs tanpa [CI 95%] | test MAE | MAE bawah | MAE atas |
+|---|---|---|---|---|---|---|
+| **tanpa** | **0,7428** | **0,7354** | – | **1,210** | 1,844 | 1,635 |
+| LDS (bobot sampel) | 0,7386 | 0,7306 | −0,0049 [−0,0065; −0,0035] | 1,223 | 1,797 | **1,523** |
+| oversampling biner | 0,7379 | 0,7314 | −0,0041 [−0,0053; −0,0028] | 1,218 | **1,760** | 1,573 |
+| SMOGN | 0,7402 | 0,7322 | −0,0033 [−0,0045; −0,0022] | 1,218 | 1,805 | 1,591 |
+
+**Kesimpulan:**
+1. **Ketiga perlakuan memang menurunkan error di ujung distribusi.** LDS paling baik untuk postingan sangat populer
+   (MAE atas 1,635 → 1,523, −7%), oversampling biner paling baik untuk postingan paling sepi (MAE bawah 1,844 → 1,760, −5%).
+2. **Harganya: performa keseluruhan turun secara signifikan.** Semua varian menurunkan test SRC 0,003–0,005 (CI tidak
+   memuat nol) dan menaikkan MAE keseluruhan 0,008–0,013, karena model jadi kurang tepat untuk 80% postingan di tengah.
+   Hasil CV menunjukkan pola yang sama.
+3. **Rekomendasi untuk model akhir: tanpa perlakuan** (dipilih otomatis berdasarkan CV SRC). Kalau aplikasi lebih
+   mementingkan deteksi postingan viral daripada peringkat keseluruhan, LDS adalah pilihan terbaik.
+4. Prediksi tetap konservatif di kedua ujung (lihat grafik error per desil). Perlakuan imbalance hanya mengurangi gejala
+   ini sedikit; penyebab utamanya adalah informasi yang memang tidak tersedia (mis. jumlah follower).
 """)
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={'kernelspec': {'name': 'python3', 'display_name': 'Python 3', 'language': 'python'},

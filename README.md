@@ -4,7 +4,7 @@ Final Project Data Mining Kelompok 2. Memprediksi skor popularitas foto Flickr
 (`label = log2(views/hari + 1)`) dari gambar, teks (judul & tag), waktu/lokasi, dan info user.
 Paper acuan: **HyperFusion** (Ye dkk., ACM MM '25) — https://arxiv.org/abs/2507.00926
 
-> Status: **rancangan**. Notebook belum dibuat.
+> Status: notebook 00–08 + aplikasi Streamlit (`app/`) selesai; run final di Google Colab.
 
 ## Dataset
 
@@ -15,7 +15,7 @@ Paper acuan: **HyperFusion** (Ye dkk., ACM MM '25) — https://arxiv.org/abs/250
 3. Di Colab: panel 🔑 **Secrets** → tambah `HF_TOKEN` → aktifkan *Notebook access*.
 
 Data, fitur, dan model **tidak** di-commit ke repo ini (ukuran ±40 GB + lisensi SMP Challenge).
-Semua disimpan di Google Drive bersama.
+Semua disimpan di Google Drive (`MyDrive/SEM7/fp-datmin-50k/data/`).
 
 ## Skema data
 
@@ -25,7 +25,12 @@ Semua disimpan di Google Drive bersama.
 - Mode uji coba: 5.000 postingan, untuk cek semua notebook jalan sebelum running final.
 - Metrik: **SRC** (Spearman, ↑) dan **MAE** (↓), ditambah MAE pada 10% skor terendah/tertinggi.
 
-## Rencana notebook
+## Notebook
+
+Jalankan **satu per satu** di Google Colab (buka dari Drive atau upload, lalu *Runtime → Run all*). Setiap notebook
+me-mount Drive sendiri dan membaca/menulis ke `MyDrive/SEM7/fp-datmin-50k/data/`. Urutan: **00 → 01, 02 → 03 → 04, 05, 06 → 07 → 08**
+(01 dan 02 hanya butuh 00; 04, 05, 06 hanya butuh 02 + 03). Runtime: GPU untuk 03 dan 06, sisanya CPU.
+Notebook dibuat dari `tools/build/build_nb0X.py` (`python tools/build/build_nb0X.py .`): ubah builder-nya, bukan .ipynb.
 
 | Urutan | Notebook | Anggota |
 |---|---|---|
@@ -37,7 +42,8 @@ Semua disimpan di Google Drive bersama.
 | 05 | skenario 1: handling imbalance | 3 |
 | 06 | skenario 2: perbandingan model | 4 |
 | 07 | skenario 3: ensemble + analisis hasil | 5 |
-| app | Streamlit | 2 |
+| 08 | paket data & model untuk Streamlit (`app_bundle.zip`) | 2 |
+| app | Streamlit (`app/`) | 2 |
 
 ## Skenario pengujian
 

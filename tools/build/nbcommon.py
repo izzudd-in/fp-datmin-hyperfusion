@@ -1,4 +1,8 @@
-"""Shared code blocks for notebooks 04-07 (inserted verbatim into each notebook)."""
+"""Shared code blocks for notebooks 04-08 (inserted verbatim into each notebook)."""
+
+# Banner untuk bagian Ringkasan yang angkanya berasal dari run sebelumnya (hapus setelah angka diperbarui).
+STALE = ('> ⚠️ **Angka di Ringkasan ini dari run 12 Des 2026, sebelum optimasi** (CLIP ViT-L/14, tuning LightGBM, '
+         'rata-rata 3 seed model neural). Perbarui dari tabel hasil di atas setelah notebook ini dijalankan.\n\n')
 
 SETUP = r'''
 import os, sys, re, json, pickle, time, zipfile, io, warnings
@@ -12,16 +16,14 @@ warnings.filterwarnings('ignore')
 
 N_SAMPLE   = 50_000
 SEED       = 42
-DRIVE_ROOT = '/content/drive/MyDrive/fp-datmin'
+DRIVE_ROOT = '/content/drive/MyDrive/SEM7/fp-datmin-50k'
 
 IN_COLAB = 'google.colab' in sys.modules or 'COLAB_RELEASE_TAG' in os.environ
 if IN_COLAB:
-    if not Path('/content/drive/MyDrive').exists():          # belum ter-mount → minta izin
-        from google.colab import drive
-        drive.mount('/content/drive')
-    if not Path(DRIVE_ROOT).exists():
-        raise FileNotFoundError(f'{DRIVE_ROOT} tidak ditemukan: buat shortcut folder bersama di My Drive dulu.')
+    from google.colab import drive
+    drive.mount('/content/drive')
     DATA_DIR = Path(DRIVE_ROOT) / 'data'
+    assert DATA_DIR.exists(), f'{DATA_DIR} tidak ada: jalankan notebook 00 dulu'
 else:
     ROOT = Path.cwd().parent if Path.cwd().name == 'notebooks' else Path.cwd()
     DATA_DIR = ROOT / 'data'
@@ -63,7 +65,8 @@ TEXT_STATS = ['n_tags', 'title_words', 'title_chars', 'has_title', 'camera_title
 IMG_META = ['orig_w', 'orig_h', 'aspect_log2', 'log_bytes', 'is_gray']
 GEO = ['has_geo', 'lat', 'lon', 'geoacc']
 USER_HIST = [c for c in TE_COLS if c.startswith('user_te')] + ['user_prev_posts_log', 'has_prev_post',
-             'days_since_prev_log', 'user_posts_prev_24h', 'user_same_text_prev']
+             'days_since_prev_log', 'user_posts_prev_24h', 'user_same_text_prev'] + \
+            [c for c in cfg['num_cols'] if c.startswith('uh_')]          # riwayat user 305k
 META = [c for c in cfg['num_cols'] if c not in TEXT_STATS + IMG_META] + cfg['cat_cols'] + TE_COLS
 VISUAL = IMG_META + mcfg['img_pca_cols']
 TEXT = TEXT_STATS + mcfg['txt_pca_cols'] + mcfg['tag_svd_cols']

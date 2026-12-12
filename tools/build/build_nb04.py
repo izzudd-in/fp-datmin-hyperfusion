@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 import nbformat as nbf
 sys.path.insert(0, str(Path(__file__).parent))
-from nbcommon import SETUP, LOAD, LGB
+from nbcommon import SETUP, LOAD, LGB, STALE
 
 cells = []
 md = lambda s: cells.append(nbf.v4.new_markdown_cell(s.strip()))
@@ -12,7 +12,9 @@ code = lambda s: cells.append(nbf.v4.new_code_cell(s.strip()))
 md(r"""
 # 04 — Skenario Ablasi Modalitas
 
-**Penanggung jawab:** Anggota 2 · **Runtime Colab:** CPU (disarankan **High-RAM**, lebih banyak core) · ±30–45 menit
+**Penanggung jawab:** Anggota 2 · **Runtime Colab:** CPU (disarankan **High-RAM**, lebih banyak core) · ±30–45 menit ·
+**Butuh:** hasil notebook 02 & 03. *Run all*, izinkan akses Google Drive. Kalau terputus, *Run all* lagi: varian yang
+sudah selesai dimuat dari cache.
 
 **Pertanyaan:** seberapa besar sumbangan tiap modalitas (metadata, gambar, teks, kemiripan gambar–teks) terhadap
 prediksi popularitas? Dibandingkan dengan tabel ablasi paper HyperFusion.
@@ -149,8 +151,41 @@ save_preds('lgbm_all_ablation', results['M + V + T + X (semua)'])
 md(r"""
 ## 4. Ringkasan
 
-*(isi setelah dijalankan: modalitas mana yang paling penting, apakah urutannya sama dengan paper, dan untuk siapa
-fitur konten paling membantu)*
+""" + STALE + r"""**Penambahan bertahap (test SRC / MAE)**
+
+| Fitur | Jumlah fitur | CV SRC | test SRC [CI 95%] | test MAE |
+|---|---|---|---|---|
+| M (metadata) | 48 | 0,659 | 0,6767 [0,663; 0,688] | 1,305 |
+| M + V (+ visual) | 117 | 0,684 | 0,7017 [0,689; 0,712] | 1,271 |
+| M + V + T (+ teks) | 251 | 0,742 | 0,7361 [0,725; 0,747] | 1,208 |
+| M + V + T + X (+ cross-modal, **semua**) | 257 | 0,743 | 0,7354 [0,724; 0,746] | 1,210 |
+
+**Dibuang satu per satu dari "semua" (Δ test SRC), dibanding ablasi paper**
+
+| Kelompok dibuang | Kita | Paper |
+|---|---|---|
+| metadata | **−0,124** | −0,026 |
+| riwayat user (bagian dari metadata) | −0,079 | – |
+| teks | −0,028 | −0,013 |
+| visual | −0,006 | **−0,041** |
+| geo | −0,002 | −0,003 |
+
+**Kesimpulan:**
+1. **Semua modalitas menyumbang.** Visual menambah +0,025 SRC di atas metadata, teks menambah +0,034 lagi. Cross-modal
+   (cosine similarity gambar–teks) tidak menambah apa-apa (−0,0007, jauh di dalam CI), dan geo hampir nol (hanya 11%
+   postingan punya geotag).
+2. **Urutan kepentingan berbeda dengan paper.** Di kita: metadata > teks > visual > geo; di paper: visual > metadata >
+   teks > geo. Dua penyebab: (a) metadata kita memuat riwayat popularitas user (target encoding + `uh_*`) yang sangat
+   kuat, dan paper tidak melaporkan ablasi riwayat user secara terpisah; (b) embedding teks dan gambar CLIP berada di
+   ruang yang sama, sehingga saat visual dibuang informasinya sebagian besar sudah terwakili oleh teks (sendirian
+   visual tetap menambah +0,025, tetapi nyaris redundan setelah ada teks).
+3. **SHAP** (model "semua"): proporsi |SHAP| teks 37%, riwayat user 25%, metadata lainnya 23%, visual 12%, cross-modal
+   2%, lokasi 1,5%. Fitur teratas: `n_tags`, `concept_freq`, `uh_recent5`, `user_te_mean`, Subcategory.
+4. **Fitur konten paling membantu user baru.** Dari M ke M + V + T, SRC user baru naik 0,532 → 0,636 (+0,10),
+   sedangkan user lama hanya 0,848 → 0,858 (+0,01). Untuk user lama, riwayatnya sendiri sudah sangat informatif;
+   untuk user baru, isi postingan (gambar & teks) satu-satunya petunjuk.
+5. Model "semua" (257 fitur) tetap dipakai di notebook 05–07. Selisihnya dengan M + V + T tidak bermakna, dan
+   memakai semua fitur membuat skenario lain tetap sebanding dengan ablasi ini.
 """)
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={'kernelspec': {'name': 'python3', 'display_name': 'Python 3', 'language': 'python'},

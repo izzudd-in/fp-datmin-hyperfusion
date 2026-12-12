@@ -245,7 +245,7 @@ Meta-model dilatih dengan CV di atas OOF (supaya tidak overfit), lalu diterapkan
 | Streamlit | input: upload foto, judul, tag, kategori/konsep, waktu posting, user (pilih user yang ada atau user baru + `photo_count`, `ispro`). Output: **skor**, **perkiraan views/hari** (`2**skor − 1`), **persentil** terhadap dataset, kontribusi fitur. Model: ensemble final atau model tunggal terbaik yang ringan **[U]**. Dijalankan lokal/Colab; model diambil dari Drive (tidak masuk repo publik) **[U]** |
 | Laporan | struktur sesuai ketentuan (Pendahuluan … Lampiran: tabel jobdesk + screenshot prototipe) |
 | GitHub | repo publik ini: notebook, `common.py`, `app/`, `docs/`. **Tanpa data/model** (ukuran + lisensi SMP Challenge) |
-| Drive | folder bersama `fp-datmin` (shortcut di My Drive tiap akun → `MyDrive/fp-datmin/`): `data/sample_50k/`, `features/`, `models/`, `preds/`, `reports/` |
+| Drive | folder Drive akun Colab (`MyDrive/SEM7/fp-datmin-50k/`): `data/sample_50k/`, `features/`, `models/`, `preds/`, `reports/` |
 | Referensi | paper HyperFusion (sudah di-ACC) + paper IEEE/ScienceDirect 5 tahun terakhir per topik: popularity prediction, CLIP/multimodal fusion, GBDT/TabNet/FT-Transformer, imbalanced regression, ensemble/stacking. **Belum dikumpulkan** |
 
 **Saran pengembangan** (masuk laporan): pseudo-labeling iteratif pada data test HF seperti di paper, data penuh

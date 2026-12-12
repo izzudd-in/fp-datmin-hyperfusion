@@ -2,6 +2,8 @@
 import sys
 from pathlib import Path
 import nbformat as nbf
+sys.path.insert(0, str(Path(__file__).parent))
+from nbcommon import STALE
 
 cells = []
 md = lambda s: cells.append(nbf.v4.new_markdown_cell(s.strip()))
@@ -10,19 +12,23 @@ code = lambda s: cells.append(nbf.v4.new_code_cell(s.strip()))
 md(r"""
 # 03 — Ekstraksi Fitur Multimodal
 
-**Penanggung jawab:** Anggota 2 · **Runtime Colab:** **GPU** (T4 cukup; ±10–20 menit)
+**Penanggung jawab:** Anggota 2 · **Runtime Colab:** **GPU** (T4 cukup; ±30–40 menit) · **Butuh:** hasil notebook 00 & 02
 
-**Colab, sekali saja per notebook:** panel 📁 Files → klik *Mount Drive* → izinkan.
-Pastikan **Runtime → Change runtime type → T4 GPU** (atau GPU lain).
+**Runtime → Change runtime type → T4 GPU**, lalu *Run all* dan izinkan akses Google Drive.
 
 Notebook ini dijalankan **sekali**. Hasilnya dipakai notebook 04–07 dan Streamlit.
 
 | Fitur | Cara | Dimensi |
 |---|---|---|
-| Visual | **CLIP ViT-B/16** image embedding (L2-normalized), sama seperti paper (512-d) | 512 → PCA 64 |
-| Teks | CLIP text embedding dari `text_clip` (judul bersih + tag; dipotong 77 token) | 512 → PCA 64 |
+| Visual | **CLIP ViT-L/14** image embedding (L2-normalized) | 768 → PCA 64 |
+| Teks | CLIP text embedding dari `text_clip` (judul bersih + tag; dipotong 77 token) | 768 → PCA 64 |
 | Teks (leksikal) | TF-IDF `text_clip` → TruncatedSVD (pengganti ringan GloVe di paper) | 64 |
 | Cross-modal | kemiripan cosine gambar–teks, gambar–Concept, gambar–Subcategory, teks–Concept, peringkat Subcategory asli menurut gambar (zero-shot) | 6 |
+
+**Kenapa ViT-L/14, bukan ViT-B/16 (512-d) seperti paper?** Embedding CLIP yang lebih besar umumnya lebih kaya
+(akurasi *linear probe* lebih tinggi di hampir semua benchmark), dan isi postingan (gambar & teks) adalah satu-satunya
+petunjuk untuk user baru, kelompok tersulit di run sebelumnya (SRC 0,65 vs 0,86 user lama). Biayanya hanya waktu
+ekstraksi ±3× lebih lama. Model bisa diganti lewat `CLIP_MODEL`; notebook lain dan aplikasi Streamlit mengikuti otomatis.
 
 **Semua transformasi yang di-*fit*** (PCA, TF-IDF, SVD) **hanya di-fit pada data train** (tanpa label), lalu diterapkan
 ke test, supaya tidak ada informasi test yang bocor.
@@ -48,21 +54,20 @@ warnings.filterwarnings('ignore')
 # ---------------- Pengaturan ----------------
 N_SAMPLE    = 50_000
 SEED        = 42
-CLIP_MODEL  = 'openai/clip-vit-base-patch16'   # alternatif: 'openai/clip-vit-large-patch14' (768-d, ±3× lebih lambat)
-BATCH_SIZE  = 256
+CLIP_MODEL  = 'openai/clip-vit-large-patch14'  # 768-d; versi paper: 'openai/clip-vit-base-patch16' (512-d, ±3× lebih cepat)
+BATCH_SIZE  = 128
 N_PCA       = 64       # dimensi PCA untuk embedding gambar & teks
 N_SVD       = 64       # dimensi SVD untuk TF-IDF
 LIMIT       = None     # mis. 500 untuk uji cepat (hasil TIDAK disimpan kalau LIMIT diisi)
-DRIVE_ROOT  = '/content/drive/MyDrive/fp-datmin'
+DRIVE_ROOT  = '/content/drive/MyDrive/SEM7/fp-datmin-50k'
 # --------------------------------------------
 
-IN_COLAB = 'google.colab' in sys.modules
+IN_COLAB = 'google.colab' in sys.modules or 'COLAB_RELEASE_TAG' in os.environ
 if IN_COLAB:
     from google.colab import drive
     drive.mount('/content/drive')
-    if not Path(DRIVE_ROOT).exists():
-        raise FileNotFoundError(f'{DRIVE_ROOT} tidak ditemukan: buat shortcut folder bersama di My Drive dulu.')
     DATA_DIR = Path(DRIVE_ROOT) / 'data'
+    assert DATA_DIR.exists(), f'{DATA_DIR} tidak ada: jalankan notebook 00 dulu'
 else:
     ROOT = Path.cwd().parent if Path.cwd().name == 'notebooks' else Path.cwd()
     DATA_DIR = ROOT / 'data'
@@ -219,7 +224,7 @@ display(cm.describe().T.round(3))
 md(r"""
 ## 5. Reduksi dimensi (fit hanya di train)
 
-- **PCA** pada embedding CLIP gambar & teks → 64 dimensi (untuk model pohon; model neural boleh memakai 512-d penuh).
+- **PCA** pada embedding CLIP gambar & teks → 64 dimensi (untuk model pohon; model neural memakai embedding penuh).
 - **TF-IDF** (`text_clip`, token = kata/tag, `min_df` = 5, sublinear tf) → **TruncatedSVD** 64 dimensi.
 """)
 code(r"""
@@ -266,7 +271,7 @@ f = base['fold'].values
 if (f >= 0).any() and not LIMIT:
     tr_i, va_i = np.where((f >= 0) & (f != 0))[0], np.where(f == 0)[0]
     rows = {}
-    for name, X in [('gambar (512)', img_emb), ('teks CLIP (512)', txt_emb), ('TF-IDF SVD (64)', tag_svd),
+    for name, X in [(f'gambar ({EMB_DIM})', img_emb), (f'teks CLIP ({EMB_DIM})', txt_emb), ('TF-IDF SVD (64)', tag_svd),
                     ('gambar + teks', np.hstack([img_emb, txt_emb]))]:
         p = Ridge(alpha=10).fit(X[tr_i], base.label.values[tr_i]).predict(X[va_i])
         rows[name] = {'SRC fold 0': stats.spearmanr(base.label.values[va_i], p)[0],
@@ -319,13 +324,47 @@ md(r"""
 ```python
 base = pd.read_parquet(FEAT_DIR / 'base.parquet')
 mm   = pd.read_parquet(FEAT_DIR / 'multimodal.parquet')        # urutan sama dengan base (cek: (mm.Pid == base.Pid).all())
-emb  = np.load(FEAT_DIR / 'clip_embeddings.npz')                # emb['img'], emb['txt']: (50000, 512) float16
+emb  = np.load(FEAT_DIR / 'clip_embeddings.npz')                # emb['img'], emb['txt']: (50000, EMB_DIM) float16
 cfg  = json.load(open(FEAT_DIR / 'multimodal_config.json'))
 ```
 
 ## 9. Ringkasan
 
-*(diisi setelah dijalankan)*
+""" + STALE + r"""**Ekstraksi**
+- Model `openai/clip-vit-base-patch16` (input 224 px, embedding 512-d). Semua 50.000 foto ditemukan (0 hilang);
+  embedding gambar selesai dalam 358 detik di Tesla T4 (±140 foto/detik), teks 50 detik.
+- 16,6% teks (`text_clip`) melebihi 77 token dan terpotong. Yang hilang hanya tag paling belakang, karena judul
+  ditaruh di depan.
+- **Cek kewarasan:** akurasi zero-shot Category dari gambar saja 26,6%, jauh di atas tebakan acak (9,1%) dan kelas
+  terbanyak (22,0%). Artinya CLIP memang "melihat" isi foto. Angkanya tidak tinggi karena kategori Flickr ditentukan
+  dari teks/tag, tidak murni dari tampilan foto: kemiripan teks–Concept (rata-rata 0,53) jauh lebih tinggi daripada
+  gambar–Concept (0,24).
+
+**Reduksi dimensi** (di-fit hanya pada train)
+
+| Sumber | Dimensi | Variansi yang terwakili | \|ρ\| maks satu komponen vs label |
+|---|---|---|---|
+| PCA embedding gambar | 512 → 64 | 59,7% | 0,155 |
+| PCA embedding teks | 512 → 64 | 54,1% | 0,244 |
+| TF-IDF tag/judul (22.901 kata) → SVD | 64 | 13,9% | 0,197 |
+
+**Daya prediksi tiap embedding** (Ridge, fold 0)
+
+| Embedding | SRC | MAE |
+|---|---|---|
+| gambar (512) | 0,340 | 1,945 |
+| teks CLIP (512) | 0,498 | 1,777 |
+| TF-IDF SVD (64) | 0,254 | 2,065 |
+| gambar + teks | **0,526** | **1,740** |
+
+**Kesimpulan:**
+1. **Teks lebih prediktif daripada gambar** (SRC 0,498 vs 0,340). Gabungan keduanya hanya sedikit lebih baik dari teks
+   saja (0,526) karena embedding gambar dan teks CLIP berada di ruang yang sama, sehingga informasinya banyak tumpang
+   tindih. Pola yang sama muncul di ablasi notebook 04 (visual menambah +0,025 SRC di atas metadata, teks +0,034).
+2. Tiap komponen sendirian lemah (|ρ| ≤ 0,24); kekuatannya muncul saat digabung, dan dengan model non-linear.
+3. Output: `multimodal.parquet` (50.000 × 199: Pid + 64 PCA gambar, 64 PCA teks, 64 SVD tag, 6 fitur cross-modal),
+   `clip_embeddings.npz` (512-d penuh untuk model neural di notebook 06), dan `multimodal_transforms.pkl`
+   (PCA/TF-IDF/SVD untuk aplikasi Streamlit).
 """)
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={

@@ -46,14 +46,70 @@ Final Project mata kuliah Data Mining, **Kelompok 2, 5 orang**. Ketentuan dosen:
       `shap.png`, `preds/lgbm_all_ablation_*`; 05 selesai (rekomendasi "tanpa", lengkap dengan 4 PNG); 06 sedang jalan.
       PNG hanya ada untuk 01 & 05 (kode savefig identik) → dugaan masalah sinkron Drive karena beberapa runtime
       Colab satu akun jalan bersamaan (folder/pkl jadi ganda).
-- [ ] **Berikutnya:** user jalankan 02–07 di Colab, perbaiki error yang muncul, isi ringkasan; lalu Streamlit + laporan.
 - [x] 2026-12-10: notebook 00–07, `docs/rancangan.md`, dan CLAUDE.md di-push ke GitHub (commit 5f0ce20). Akun git di device
       ini `kukuhputra08` (sudah jadi collaborator repo `izzudd-in`). `.gitignore` diperluas: `reports/`, `preds/`, `outputs/`,
       checkpoint/model (`*.pth`, `*.ckpt`, `*.h5`, `*.onnx`, `*.safetensors`, `*.bin`) → hasil training tetap di Drive.
 - [x] Builder notebook dipindah dari `data/_build/` (ter-ignore) ke `tools/build/` supaya ikut repo. Notebook dibuat ulang
       dengan `python tools/build/build_nb0X.py .` dari root repo; **edit builder-nya, bukan .ipynb langsung**, lalu build ulang.
       Salinan notebook yang sudah dieksekusi (`*_executed.ipynb`) tetap di `data/_build/` (lokal saja, berisi data).
-- [ ] Aplikasi Streamlit (belum dibuat).
+- [x] 2026-12-11: training ulang dari awal (00–07) di akun Colab lain (masih akun teman). Folder Drive diganti
+      **`MyDrive/datmin/`** (dulu `fp-datmin`), **pribadi, tidak dibagikan**. User **tidak mau lewat GitHub**: notebook
+      di-upload manual ke `MyDrive/datmin/notebooks/` (jangan push/clone untuk keperluan run). Isi awal cukup
+      `notebooks/*.ipynb` + `data/raw_meta/train_allmetadata_json.zip`; Secret Colab `HF_TOKEN` untuk 00.
+      Dibuat **`notebooks/run_all.ipynb`** (builder `tools/build/build_run_all.py`): mount Drive sekali, jalankan 00–07
+      dari Drive berurutan dengan papermill (kernel terpisah per notebook; HF_TOKEN diteruskan lewat env), hasil
+      eksekusi ke `MyDrive/datmin/runs/`, marker `.done` untuk melanjutkan. Mount/userdata di 00–03 dilewati kalau sudah
+      ada. Foto dari 00 ditaruh di `/content/sample_50k/images` (sama dengan 01/03 → tidak unzip ulang).
+      Notebook **tidak digabung jadi satu** (RAM menumpuk + pembagian per anggota hilang).
+      `tools/build/build_drafts.py` usang: jangan dijalankan (menimpa notebook 02–07 dengan draf).
+- [x] 2026-12-11: run penuh 00–07 di `MyDrive/datmin` selesai (PNG tersimpan). Hasil test (holdout temporal 10k):
+      02 outlier A/B/C sama (SRC ±0,6705–0,6709) → pilih A; CV acak 0,889 vs test 0,677 (bukti kebocoran identitas user).
+      04 ablasi (Δ test SRC vs semua 0,7083): −metadata −0,097, −riwayat user −0,052, −teks −0,039, −visual −0,010,
+      −geo −0,004; cross-modal ±0. 05: "tanpa" terbaik (LDS menurunkan MAE atas 2,00→1,83 tapi SRC −0,003).
+      06: LightGBM 0,7083/1,285, XGB 0,7011, MLP co-attn 0,7016, TabNet 0,6997, FT-Transformer 0,6714,
+      **CatBoost rusak** (SRC 0,513, MAE fold sampai 8,4: Huber di GPU tanpa boost_from_average).
+      07: stacking Ridge 0,7165/1,2785 (ΔSRC +0,008, CI [0,0059; 0,0104]); weighted avg 0,7160/1,2759.
+      **Perbaikan CatBoost** di builder 06: target di-center (mu masuk bias model lewat `set_scale_and_bias`), CPU,
+      depth 6 (diuji lokal di data sintetis). Perlu run ulang catboost (hapus entri di `06_models_results.pkl`) + 07.
+- [x] 2026-12-11 (v2): fitur **`uh_*`** di notebook 02 §4.1 = riwayat popularitas user dari
+      label ±255k postingan **di luar sampel** (`train_label.txt` di zip JSON), batas waktu = awal blok waktu baris itu
+      sendiri (test: awal periode test) → tidak ada label sampel/periode test yang dipakai. Fitur: `uh_count_log, uh_mean,
+      uh_std, uh_recent5, uh_last, uh_gap_log` (masuk `num_cols` → otomatis dipakai 04–07; masuk USER_HIST di
+      nbcommon; `uh_count_log/uh_gap_log` ke konteks stacking 07). Skenario 02 tambah varian **A0 = tanpa uh_*** (= v1)
+      + bootstrap ΔSRC A−A0. Runner: `RUN_VERSION='v2'`, `REDO` 02/04–07 sekali per versi (hapus .done & cache pkl,
+      arsip ke `runs/arsip_sebelum_v2/`). Diuji lokal: sel uh_* vs perhitungan manual, notebook 02 utuh di data tiruan
+      (`nbclient`), blok REDO. Target user: melampaui paper (SRC 0,7324) — belum pasti. Kalau masih kurang: tuning
+      LightGBM (Optuna, pilih via CV), lalu sampel 100k (keputusan user, langkah ke-2).
+- [x] 2026-12-12: run v2 selesai (dicek dari `MyDrive/datmin/reports/*.csv`; v1 diarsip di `runs/arsip_sebelum_v2/`).
+      Test temporal 10k: 02 tabular A0 (v1) 0,6705 → A 0,7086 (MAE 1,372 → 1,269; B/C sama → tetap A).
+      04 semua fitur 0,7354/1,2103; M+V+T 0,7361; Δ vs semua: −metadata −0,124, −riwayat user −0,079, −teks −0,028,
+      −visual −0,006, −geo −0,002, cross-modal ±0. 05 "tanpa" tetap terbaik. 06: LightGBM 0,7354/1,210,
+      CatBoost (sudah benar) 0,7328/1,238, TabNet 0,7320 (CV 0,674, aneh), MLP 0,7313, XGB 0,7284, FT 0,7137.
+      07: weighted avg 0,7445/1,1961; **FINAL (CV SRC tertinggi) = stacking ElasticNet 0,7443/1,2065**
+      (ΔSRC vs single +0,009 CI [0,007; 0,011]) → **di atas paper (0,7324/1,2402)**, tapi protokol beda (holdout
+      temporal sampel 50k, bukan test resmi): tulis sebagai catatan di laporan. 100k tidak diperlukan.
+      Notebook hasil run v2 (02, 04–07) diunduh ke `data/drive_check/v2/` (lokal, ter-ignore).
+- [x] 2026-12-12: Ringkasan 02, 04–07 diisi angka v2 di builder (kode tidak berubah). Versi ber-output + Ringkasan
+      baru (Ringkasan ditempel ke notebook hasil run) ada di `data/drive_check/v2/runs_final/` → untuk di-upload ke
+      `MyDrive/datmin/runs/` (replace; 02, 04–07 sudah di-upload user). Ringkasan 03 juga sudah diisi (dari run
+      2026-12-11, 03 tidak di-run ulang di v2) → `runs_final/03_feature_extraction.ipynb`.
+- [x] Aplikasi Streamlit sudah dibuat (sesi lain): `app/` (core.py, streamlit_app.py, test_parity.py, README) + notebook
+      `08_app_bundle.ipynb` (builder `build_nb08.py`) → `MyDrive/datmin/app_bundle.zip` → ekstrak ke `app/bundle/`.
+      Nama model CLIP dibaca dari `bundle/features.json`. **Teks hasil di `app/streamlit_app.py` (`FINAL`, `SCENARIOS`)
+      masih angka run 12 Des → perbarui setelah run baru.**
+- [x] 2026-12-12 (sesi baru): user pakai **akun Colab pribadi**, mulai dari 0 di **`MyDrive/SEM7/fp-datmin-50k/`** (`DRIVE_ROOT`
+      di builder 00–03 + `nbcommon.py`; notebook di subfolder `notebook/`; nama "-50k" supaya nanti bisa ada folder 100k). **`run_all` dihapus**: notebook dijalankan **satu per satu** (Run all per notebook; tiap notebook mount Drive
+      sendiri dengan `drive.mount`). `build_drafts.py` dihapus. Notebook 00 kini menyimpan `data/raw_meta/full_meta.parquet`
+      (Pid, Uid, Postdate, label, Title, Alltags seluruh 305k) dari JSON zip **kalau ada**, kalau tidak dari parquet HF →
+      notebook 02 membaca file itu (JSON zip tidak wajib lagi). Optimasi (permintaan user "biar hasil lebih bagus"):
+      (1) 03: CLIP **ViT-L/14** (768-d) menggantikan ViT-B/16; (2) 06: LightGBM di-**tuning Optuna** (40 percobaan, objektif
+      CV SRC 5 blok waktu, lr 0,05 saat cari → `FINAL_LR` 0,02, MedianPruner, SQLite `reports/06_optuna_lgb.db` disalin ke
+      Drive tiap percobaan → bisa lanjut; percobaan 0 = parameter default), parameter → `reports/06_lgb_best_params.json`;
+      (3) 06: model neural **3 seed per fold** dirata-rata (`NN_SEEDS`); (4) tabel 06 menambah baris pembanding
+      "(nb04) LightGBM parameter default". Diuji di data tiruan (venv scratchpad, sel 04→07 dieksekusi). Ringkasan 03–07
+      diberi banner `STALE` (nbcommon) karena angkanya dari run lama: **setelah run baru, isi ulang angka & hapus banner**.
+- [ ] **Berikutnya:** user jalankan 00 → 08 satu per satu di Colab pribadi; perbaiki error; isi ulang Ringkasan 03–07
+      + teks app; lalu laporan.
 
 User ingin **merancang dulu, belum training**. Training dijalankan di **Google Colab Pro** (GPU). User minta **EDA dan
 preprocessing benar-benar bagus**, dan **pemilihan/setting model juga solid**. Output kode: **notebook .ipynb**.

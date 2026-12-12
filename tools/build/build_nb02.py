@@ -10,10 +10,9 @@ code = lambda s: cells.append(nbf.v4.new_code_cell(s.strip()))
 md(r"""
 # 02 — Preprocessing + Skenario Variasi Preprocessing
 
-**Penanggung jawab:** Anggota 1 · **Runtime Colab:** CPU (±5–10 menit)
+**Penanggung jawab:** Anggota 1 · **Runtime Colab:** CPU (±15–20 menit) · **Butuh:** hasil notebook 00
 
-**Colab, sekali saja per notebook:** panel 📁 Files → klik *Mount Drive* → izinkan. Setelah itu Drive otomatis
-terhubung setiap notebook ini dibuka.
+*Runtime → Run all*, izinkan akses Google Drive.
 
 Notebook ini mengubah metadata mentah (hampir semua string) menjadi **tabel fitur yang bersih dan bebas kebocoran
 (leakage)**, membuat **fold CV** yang dipakai semua notebook berikutnya, lalu menjalankan **skenario variasi
@@ -22,7 +21,7 @@ preprocessing** (Anggota 1).
 | Input | Output (di `data/features/`, kecuali disebut lain) |
 |---|---|
 | `sample_50k/metadata.parquet` | `base.parquet`: fitur tanpa label + teks bersih (untuk notebook 03) |
-| `raw_meta/train_allmetadata_json.zip` | `folds.csv`: fold CV (5 blok waktu) |
+| `raw_meta/full_meta.parquet` (305 ribu postingan) | `folds.csv`: fold CV (5 blok waktu) |
 | | `target_enc.parquet`: fitur berbasis label (riwayat user, kategori), versi per fold |
 | | `preprocess_config.json`: daftar kolom & pengaturan terpilih |
 | | `models/preprocess_full.pkl`: tabel encoding dari seluruh train (untuk Streamlit) |
@@ -37,6 +36,10 @@ preprocessing** (Anggota 1).
 3. **Riwayat aktivitas user tanpa label** (jumlah postingan sebelumnya, jeda posting, unggahan beruntun) dihitung dari
    **metadata lengkap 305 ribu postingan**, tetapi **hanya dari postingan sebelumnya (kausal)**. Ini aman: tidak memakai
    label, dan informasi seperti ini memang tersedia di dunia nyata saat postingan baru dibuat.
+4. **Riwayat popularitas user dari 305 ribu postingan** (`uh_*`). Sampel 50 ribu hanya mengambil setiap
+   baris ke-6, sehingga riwayat tiap user jadi 6× lebih tipis. Label ±255 ribu postingan **di luar sampel** dipakai
+   sebagai riwayat, dengan batas waktu = **awal blok waktu baris itu sendiri** (test: awal periode test). Tidak ada
+   label sampel (latih/validasi/test) yang dipakai, dan tidak ada label dari periode test.
 """)
 
 md("## 0. Konfigurasi")
@@ -61,16 +64,15 @@ CAT_M      = 20.0    # smoothing target encoding kategori (Concept banyak yang j
 IQR_K      = 1.5     # batas outlier label: [Q1 - k·IQR, Q3 + k·IQR]
 MIN_YEAR   = 1990    # photo_firstdatetaken sebelum tahun ini dianggap placeholder
 N_BOOT     = 1000    # resample bootstrap untuk interval kepercayaan 95%
-DRIVE_ROOT = '/content/drive/MyDrive/fp-datmin'
+DRIVE_ROOT = '/content/drive/MyDrive/SEM7/fp-datmin-50k'
 # --------------------------------------------
 
-IN_COLAB = 'google.colab' in sys.modules
+IN_COLAB = 'google.colab' in sys.modules or 'COLAB_RELEASE_TAG' in os.environ
 if IN_COLAB:
     from google.colab import drive
     drive.mount('/content/drive')
-    if not Path(DRIVE_ROOT).exists():
-        raise FileNotFoundError(f'{DRIVE_ROOT} tidak ditemukan: buat shortcut folder bersama di My Drive dulu.')
     DATA_DIR = Path(DRIVE_ROOT) / 'data'
+    assert DATA_DIR.exists(), f'{DATA_DIR} tidak ada: jalankan notebook 00 dulu'
 else:
     ROOT = Path.cwd().parent if Path.cwd().name == 'notebooks' else Path.cwd()
     DATA_DIR = ROOT / 'data'
@@ -80,7 +82,7 @@ FEAT_DIR, MODEL_DIR, PRED_DIR = DATA_DIR / 'features', DATA_DIR / 'models', DATA
 FIG_DIR = DATA_DIR / 'reports' / 'figures' / '02_preprocessing'
 for d in (FEAT_DIR, MODEL_DIR, PRED_DIR, FIG_DIR):
     d.mkdir(parents=True, exist_ok=True)
-JSON_ZIP = DATA_DIR / 'raw_meta' / 'train_allmetadata_json.zip'
+FULL_META = DATA_DIR / 'raw_meta' / 'full_meta.parquet'      # dari notebook 00
 
 sns.set_theme(style='whitegrid')
 plt.rcParams.update({'figure.dpi': 100, 'axes.titleweight': 'bold'})
@@ -88,7 +90,7 @@ def savefig(name):
     plt.savefig(FIG_DIR / f'{name}.png', dpi=150, bbox_inches='tight')
 
 raw = pd.read_parquet(SAMPLE_DIR / 'metadata.parquet')
-print('metadata:', raw.shape, '| JSON lengkap:', JSON_ZIP.exists(), '| lightgbm', lgb.__version__)
+print('metadata:', raw.shape, '| metadata 305k:', FULL_META.exists(), '| lightgbm', lgb.__version__)
 """)
 
 # ---------------- 1 ----------------
@@ -266,13 +268,11 @@ Untuk setiap postingan, hanya postingan user yang **lebih awal** yang dihitung:
 (berapa kali user sudah memposting judul + tag yang sama persis sebelumnya).
 """)
 code(r"""
-z = zipfile.ZipFile(JSON_ZIP)
-ts_all = pd.DataFrame(json.load(z.open('train_allmetadata_json/train_temporalspatial_information.json')))[['Pid', 'Uid', 'Postdate']]
-tx_all = pd.DataFrame(json.load(z.open('train_allmetadata_json/train_text.json')))[['Pid', 'Title', 'Alltags']]
-full = ts_all.merge(tx_all, on='Pid')
-full['Pid'] = full['Pid'].astype(str)
+full = pd.read_parquet(FULL_META)                          # Pid, Uid, Postdate, label, Title, Alltags
 full['ts'] = full['Postdate'].astype('int64')
 assert set(df.Pid) <= set(full.Pid)
+_chk = df[['Pid', 'label']].merge(full[['Pid', 'label']], on='Pid', suffixes=('', '_full'))
+assert np.allclose(_chk['label'], _chk['label_full']), 'label metadata 305k ≠ label sampel'
 
 full = full.sort_values(['Uid', 'ts', 'Pid'], kind='stable').reset_index(drop=True)
 ucode = full['Uid'].astype('category').cat.codes.astype('int64').values
@@ -340,6 +340,75 @@ rows.append({'fold': 'test', 'n': len(te), 'mulai': te.post_dt.min().date(), 'ak
 display(pd.DataFrame(rows).set_index('fold').style.format({'mean label': '{:.3f}', 'user dikenal (dari fold lain)': '{:.1%}'}))
 df[['Pid', 'split', 'fold', 't_rank']].to_csv(FEAT_DIR / 'folds.csv', index=False)
 print('→ tersimpan:', FEAT_DIR / 'folds.csv')
+""")
+
+md(r"""
+### 4.1 Riwayat popularitas user dari 305 ribu postingan (`uh_*`)
+
+Sampel diambil setiap baris ke-6, jadi fitur `user_te_*` (bagian 5) hanya melihat ±1/6 riwayat tiap user. Padahal
+`raw_meta/full_meta.parquet` (notebook 00) berisi label **seluruh** 305 ribu postingan. Bagian ini memakai label postingan
+**di luar sampel** (±255 ribu) sebagai riwayat user.
+
+**Aturan anti-kebocoran:** untuk setiap baris, hanya postingan luar-sampel milik user yang sama dengan waktu
+**sebelum awal blok waktu baris itu sendiri** yang dihitung.
+
+| Baris | Batas waktu riwayat |
+|---|---|
+| blok 0 (fold 0) | awal blok 0 → belum ada riwayat |
+| blok *j* (fold *j*) | awal blok *j* |
+| test | awal periode test (17 Jan 2016) |
+
+Jadi label sampel (latih, validasi, maupun test) **tidak pernah** dipakai, dan baris validasi/test hanya melihat masa
+lalu sebelum bloknya dimulai, persis seperti situasi nyata (label postingan terbaru belum diketahui). Karena fitur ini
+hanya bergantung pada blok baris itu sendiri, nilainya sama untuk semua model fold.
+
+| Fitur | Isi |
+|---|---|
+| `uh_count_log` | log(1 + jumlah postingan riwayat) |
+| `uh_mean` | rata-rata label riwayat, di-*smoothing* ke rata-rata global (`USER_M`) |
+| `uh_std` | simpangan baku label riwayat (≥ 2 postingan) |
+| `uh_recent5`, `uh_last` | rata-rata 5 postingan terakhir, label postingan terakhir (popularitas user bisa bergeser) |
+| `uh_gap_log` | log(1 + hari) sejak postingan riwayat terakhir (makin lama, makin kurang relevan) |
+""")
+code(r"""
+UH_COLS = ['uh_count_log', 'uh_mean', 'uh_std', 'uh_recent5', 'uh_last', 'uh_gap_log']
+T0 = int(df.loc[~is_tr, 'post_ts'].min())                  # awal periode test
+blok_start = df[is_tr].groupby('fold')['post_ts'].min()
+df['uh_cutoff'] = np.where(df['fold'] >= 0, df['fold'].map(blok_start), T0).astype('int64')
+assert (df['uh_cutoff'] <= df['post_ts']).all()
+
+ext = (full.loc[~full['Pid'].isin(set(df['Pid'])) & (full['ts'] < T0), ['Uid', 'ts', 'label']]
+       .sort_values(['Uid', 'ts'], kind='stable').reset_index(drop=True))
+uids = pd.Index(pd.unique(np.concatenate([ext['Uid'].values, df['Uid'].values])))
+SH = 10**10                                                # kunci (user, waktu) dalam satu bilangan
+ekey = uids.get_indexer(ext['Uid']).astype('int64') * SH + ext['ts'].values
+rkey = uids.get_indexer(df['Uid']).astype('int64') * SH
+lo = np.searchsorted(ekey, rkey, 'left')                   # postingan pertama user di ext
+hi = np.searchsorted(ekey, rkey + df['uh_cutoff'].values, 'left')   # ... sampai sebelum batas waktu
+y = ext['label'].values
+c1, c2 = np.concatenate([[0], np.cumsum(y)]), np.concatenate([[0], np.cumsum(y ** 2)])
+n = hi - lo
+s1, s2 = c1[hi] - c1[lo], c2[hi] - c2[lo]
+gm_ext = y.mean()
+last = np.maximum(hi - 1, 0); r5 = np.maximum(lo, hi - 5)
+df['uh_count_log'] = np.log1p(n)
+df['uh_mean'] = (s1 + USER_M * gm_ext) / (n + USER_M)
+df['uh_std'] = np.sqrt(np.clip(np.where(n > 1, (s2 - s1 ** 2 / np.maximum(n, 1)) / np.maximum(n - 1, 1), np.nan), 0, None))
+df['uh_recent5'] = np.where(n > 0, (c1[hi] - c1[r5]) / np.maximum(hi - r5, 1), np.nan)
+df['uh_last'] = np.where(n > 0, y[last], np.nan)
+df['uh_gap_log'] = np.log1p(np.where(n > 0, (df['post_ts'].values - ext['ts'].values[last]) / 86400, np.nan))
+tr, te = df[is_tr].copy(), df[~is_tr].copy()
+
+print(f'postingan riwayat (di luar sampel, sebelum test): {len(ext):,} dari {len(full):,}')
+blk = np.where(df['fold'] >= 0, 'fold ' + df['fold'].astype(str), 'test')
+diag = pd.DataFrame({'blok': blk, 'punya_riwayat': n > 0, 'jumlah': n, 'label': df['label'], 'uh_mean': df['uh_mean']})
+display(diag.groupby('blok').agg(n=('label', 'size'), punya_riwayat_305k=('punya_riwayat', 'mean'),
+                                 median_jumlah=('jumlah', 'median'))
+        .style.format({'punya_riwayat_305k': '{:.1%}'}))
+h = diag['punya_riwayat']
+print('Spearman uh_mean vs label (baris yang punya riwayat):',
+      {b: round(stats.spearmanr(g['uh_mean'], g['label'])[0], 3) for b, g in diag[h].groupby(diag['blok'].eq('test').map({True: 'test', False: 'train'}))})
+print(f"test: user dikenal dari 40k sampel = {te['Uid'].isin(set(tr['Uid'])).mean():.1%} | punya riwayat 305k = {(n[~is_tr] > 0).mean():.1%}")
 """)
 
 # ---------------- 5 ----------------
@@ -429,7 +498,7 @@ NUM_COLS = ['hour_utc_sin', 'hour_utc_cos', 'dow_sin', 'dow_cos', 'doy_sin', 'do
             'n_tags', 'title_words', 'title_chars', 'has_title', 'camera_title', 'title_has_url',
             'has_geo', 'lat', 'lon', 'geoacc', 'is_video',
             'orig_w', 'orig_h', 'aspect_log2', 'log_bytes', 'is_gray',
-            'sub_freq', 'concept_freq']
+            'sub_freq', 'concept_freq'] + UH_COLS
 CAT_COLS = ['Category_cat', 'Subcategory_cat']
 FEATURES = NUM_COLS + CAT_COLS + TE_COLS
 print(f'{len(FEATURES)} fitur: {len(NUM_COLS)} numerik, {len(CAT_COLS)} kategori native, {len(TE_COLS)} target encoding')
@@ -463,6 +532,7 @@ Prediksi test = rata-rata 5 model fold.
 
 | Varian | Perlakuan pada label data latih |
 |---|---|
+| A0. Tanpa `uh_*` | seperti A, tetapi **tanpa** fitur riwayat user 305 ribu, untuk mengukur efeknya |
 | A. Dibiarkan | tidak ada |
 | B. Filter IQR | buang baris dengan label di luar `[Q1 − 1,5·IQR, Q3 + 1,5·IQR]` (seperti paper) |
 | C. Capping IQR | label di luar batas tersebut **dipotong** ke batasnya (tidak dibuang) |
@@ -474,17 +544,17 @@ LGB_PARAMS = dict(objective='huber', alpha=1.0, metric='l1', learning_rate=0.03,
                   feature_fraction=0.8, bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0,
                   n_estimators=5000, random_state=SEED, deterministic=True, force_row_wise=True, verbose=-1)
 
-def make_X(rows, enc):
-    X = rows[NUM_COLS + CAT_COLS].copy()
+def make_X(rows, enc, drop=()):
+    X = rows[[c for c in NUM_COLS + CAT_COLS if c not in drop]].copy()
     X[TE_COLS] = enc[TE_COLS].values
     return X
 
-def run_experiment(trn_all, tst, folds, variant='A', name=None, keep=False):
+def run_experiment(trn_all, tst, folds, variant='A', name=None, keep=False, drop=()):
     oof = np.full(len(trn_all), np.nan); tpred = np.zeros(len(tst)); fold_m, models = [], []
     for k in np.unique(folds):
         a, b = trn_all[folds != k], trn_all[folds == k]
-        X_a = make_X(a, encode_training_rows(a, folds[folds != k]))
-        X_b, X_t = make_X(b, target_encode(a, b)), make_X(tst, target_encode(a, tst))
+        X_a = make_X(a, encode_training_rows(a, folds[folds != k]), drop)
+        X_b, X_t = make_X(b, target_encode(a, b), drop), make_X(tst, target_encode(a, tst), drop)
         y_a = a['label'].values.copy()
         if variant in ('B', 'C'):
             q1, q3 = np.percentile(y_a, [25, 75]); lo, hi = q1 - IQR_K * (q3 - q1), q3 + IQR_K * (q3 - q1)
@@ -507,9 +577,9 @@ def run_experiment(trn_all, tst, folds, variant='A', name=None, keep=False):
 
 FOLDS = tr['fold'].values
 results = {}
-for v in ['A', 'B', 'C']:
+for v in ['A0', 'A', 'B', 'C']:
     t0 = time.time()
-    results[v] = run_experiment(tr, te, FOLDS, v, keep=(v == 'A'))
+    results[v] = run_experiment(tr, te, FOLDS, v, keep=(v == 'A'), drop=UH_COLS if v == 'A0' else ())
     print(f"varian {v}: CV SRC {results[v]['cv_mean']['SRC']:.4f} ± {results[v]['cv_std']['SRC']:.4f} | "
           f"test SRC {results[v]['test']['SRC']:.4f}, MAE {results[v]['test']['MAE']:.4f}  ({time.time() - t0:.0f} s)")
 q1, q3 = tr.label.quantile([0.25, 0.75]); lo, hi = q1 - IQR_K * (q3 - q1), q3 + IQR_K * (q3 - q1)
@@ -543,7 +613,7 @@ print('test acak: postingan yang user-nya ada di train =', f'{te_r.Uid.isin(set(
 
 md("### 7.2 Hasil")
 code(r"""
-labels = {'A': 'A. Outlier dibiarkan', 'B': 'B. Filter IQR', 'C': 'C. Capping IQR',
+labels = {'A0': 'A0. Tanpa riwayat user 305k', 'A': 'A. Outlier dibiarkan', 'B': 'B. Filter IQR', 'C': 'C. Capping IQR',
           'D1': 'D1. CV acak (KFold), test temporal', 'D2': 'D2. Holdout acak (CV acak, test acak)'}
 rows = []
 for v, r in results.items():
@@ -551,7 +621,7 @@ for v, r in results.items():
            'test SRC': r['test']['SRC'], 'test MAE': r['test']['MAE'],
            'test MAE bawah': r['test']['MAE bawah'], 'test MAE atas': r['test']['MAE atas'],
            'selisih SRC (CV − test)': r['cv_mean']['SRC'] - r['test']['SRC']}
-    if v in 'ABC':
+    if v in ('A0', 'A', 'B', 'C'):
         yt = te['label'].values
         row.update(bootstrap_ci(yt, r['test_pred']))
     rows.append(row)
@@ -559,6 +629,12 @@ summary = pd.DataFrame(rows).set_index('varian')
 summary.to_csv(DATA_DIR / 'reports' / '02_scenario_preprocessing.csv')
 display(summary.style.format({c: '{:.4f}' for c in summary.columns if 'CI' not in c}, na_rep='–')
         .highlight_max(subset=['CV SRC', 'test SRC'], color='#c6efce').highlight_min(subset=['CV MAE', 'test MAE'], color='#c6efce'))
+
+# Efek riwayat user 305k: bootstrap berpasangan A vs A0 di test
+yt = te['label'].values
+idx = np.random.default_rng(SEED).integers(0, len(yt), (N_BOOT, len(yt)))
+d = np.array([stats.spearmanr(yt[i], results['A']['test_pred'][i])[0] - stats.spearmanr(yt[i], results['A0']['test_pred'][i])[0] for i in idx])
+print(f"riwayat user 305k (A − A0): ΔSRC test = {d.mean():+.4f}  CI 95% [{np.percentile(d, 2.5):+.4f}, {np.percentile(d, 97.5):+.4f}]")
 """)
 code(r"""
 fig, axes = plt.subplots(1, 3, figsize=(18, 4.5))
@@ -614,7 +690,8 @@ md("## 8. Simpan hasil")
 code(r"""
 TEXT_COLS = ['title_clean', 'tags_clean', 'text_clip', 'user_desc_clean', 'loc_desc_clean']
 ID_COLS = ['Pid', 'Uid', 'split', 'fold', 't_rank', 'label', 'post_ts', 'Category', 'Subcategory', 'Concept']
-EXTRA = ['days_since_start', 'hour_utc', 'dow', 'doy', 'photo_count', 'geo_x', 'geo_y', 'geo_z', 'days_since_prev', 'user_prev_posts']
+EXTRA = ['days_since_start', 'hour_utc', 'dow', 'doy', 'photo_count', 'geo_x', 'geo_y', 'geo_z', 'days_since_prev', 'user_prev_posts',
+         'uh_cutoff']
 base = df[ID_COLS + [c for c in NUM_COLS if c not in ID_COLS] + CAT_COLS + EXTRA + TEXT_COLS]
 base.to_parquet(FEAT_DIR / 'base.parquet', index=False)
 
@@ -632,7 +709,13 @@ json.dump(config, open(FEAT_DIR / 'preprocess_config.json', 'w'), indent=2, defa
 us = tr.groupby('Uid')['label'].agg(['sum', 'count', 'std', 'min', 'max'])
 art = {'global_mean': tr.label.mean(), 'user_stats': us,
        'cat_stats': {c: tr.groupby(c)['label'].agg(['sum', 'count']) for c in ['Category', 'Subcategory', 'Concept']},
-       'freq': {c: tr[c].value_counts() for c in ['Subcategory', 'Concept']}, 'config': config}
+       'freq': {c: tr[c].value_counts() for c in ['Subcategory', 'Concept']}, 'config': config,
+       # riwayat user 305k per user (batas waktu = awal periode test), untuk fitur uh_* postingan baru
+       'uh_global_mean': gm_ext,
+       'uh_user_stats': pd.DataFrame({'count': ext.groupby('Uid').size(), 'sum': ext.groupby('Uid')['label'].sum(),
+                                      'std': ext.groupby('Uid')['label'].std(),
+                                      'recent5': ext.groupby('Uid').tail(5).groupby('Uid')['label'].mean(),
+                                      'last': ext.groupby('Uid')['label'].last(), 'last_ts': ext.groupby('Uid')['ts'].last()})}
 pickle.dump(art, open(MODEL_DIR / 'preprocess_full.pkl', 'wb'))
 
 # Prediksi baseline (pembanding untuk notebook berikutnya)
@@ -660,38 +743,44 @@ cfg = json.load(open(FEAT_DIR / 'preprocess_config.json'))
 md(r"""
 ## 9. Ringkasan
 
-> Angka dari run referensi (notebook deterministik; di Colab bisa berbeda sangat sedikit di digit ke-3–4 karena
-> perbedaan CPU/versi library).
-
 **Preprocessing**
-- 50.000 postingan → **53 fitur** model (42 numerik, 2 kategori native, 9 target encoding) + 5 kolom teks bersih.
+- 50.000 postingan → **59 fitur** model (48 numerik, 2 kategori native, 9 target encoding) + 5 kolom teks bersih.
 - Umur akun valid untuk 87,4% postingan (sisanya placeholder / setelah tanggal posting → NaN).
 - 11,6% judul adalah nama file kamera (tidak dipakai sebagai teks CLIP); 10.528 tag duplikat dibuang.
 - Fitur aktivitas user kausal cukup informatif: postingan dalam 24 jam terakhir ρ = −0,22 (unggahan massal
   cenderung kurang populer per postingan), jeda sejak postingan sebelumnya ρ = +0,16.
-- Fold 5 blok waktu: 34–48% postingan validasi punya riwayat user (test 40,5%); proporsi yang sama terjaga di baris
-  latih berkat encoding nested.
+- Fold 5 blok waktu: 34–48% postingan validasi punya riwayat user di sampel (test 40,5%); proporsi yang sama terjaga
+  di baris latih berkat encoding nested.
+- **Riwayat user 305 ribu (`uh_*`)**: 204.494 postingan di luar sampel (sebelum periode test) dipakai sebagai riwayat.
+  Cakupan naik: 51,4% postingan test punya riwayat (dari sampel saja: 40,5%); blok 1–4 32–44%, blok 0 belum punya
+  riwayat (memang tidak ada data sebelumnya). Rata-rata label riwayat berkorelasi kuat dengan label: ρ = 0,84 (train)
+  dan 0,83 (test).
 
 **Skenario variasi preprocessing (LightGBM, fitur tabular saja)**
 
 | Varian | CV SRC | test SRC [CI 95%] | test MAE |
 |---|---|---|---|
-| A. Outlier dibiarkan | 0,702 ± 0,052 | 0,671 [0,657; 0,683] | 1,372 |
-| B. Filter IQR | 0,701 ± 0,052 | 0,671 [0,658; 0,683] | 1,375 |
-| C. Capping IQR | 0,702 ± 0,054 | 0,671 [0,658; 0,683] | 1,372 |
-| D1. CV acak → test temporal | **0,889** | 0,677 | 1,373 |
-| D2. Semua acak | 0,876 | **0,886** | 0,695 |
+| A0. Tanpa `uh_*` | 0,702 ± 0,052 | 0,6705 [0,657; 0,683] | 1,372 |
+| **A. Outlier dibiarkan** | **0,713 ± 0,057** | 0,7086 [0,696; 0,720] | **1,269** |
+| B. Filter IQR | 0,711 ± 0,056 | 0,7096 [0,697; 0,721] | 1,272 |
+| C. Capping IQR | 0,711 ± 0,058 | 0,7088 [0,696; 0,720] | 1,271 |
+| D1. CV acak → test temporal | 0,896 | 0,7097 | 1,278 |
+| D2. Semua acak | 0,887 | 0,8959 | 0,665 |
 
 **Kesimpulan:**
-1. **Perlakuan outlier tidak berpengaruh nyata** (selisih ≤ 0,001 SRC di test, CI saling tumpang tindih). Ini wajar: label
+1. **Riwayat user 305 ribu adalah perbaikan terbesar**: test SRC 0,6705 → 0,7086, **ΔSRC +0,038 (CI 95% bootstrap
+   berpasangan [+0,034; +0,043])**, MAE 1,372 → 1,269, MAE atas 2,32 → 1,83. Sampel sistematis hanya memuat 1/6
+   postingan tiap user; fitur ini mengembalikan riwayat yang hilang tanpa memakai label sampel atau label periode test.
+2. **Perlakuan outlier tidak berpengaruh nyata** (selisih ≤ 0,001 SRC di test, CI saling tumpang tindih). Ini wajar: label
    hampir simetris dan batas IQR hanya mengenai 1,2% postingan (semuanya skor tinggi). Huber loss juga sudah tahan
-   terhadap outlier. → default **A (dibiarkan)**. Filter IQR malah sedikit memperburuk MAE atas (2,43 vs 2,32)
+   terhadap outlier. → default **A (dibiarkan)**, dipilih lewat CV. Filter IQR malah memperburuk MAE atas (1,91 vs 1,83)
    karena model tidak pernah melihat postingan yang sangat populer.
-2. **Cara membagi data sangat berpengaruh.** CV acak memberi SRC 0,889, padahal performa sebenarnya di masa depan 0,677:
-   **optimis 0,21**. CV blok waktu hanya optimis 0,03. Split acak penuh (D2) bahkan memberi test SRC 0,886 karena 81%
+3. **Cara membagi data sangat berpengaruh.** CV acak memberi SRC 0,896, padahal performa sebenarnya di masa depan 0,710:
+   **optimis 0,19**. CV blok waktu hanya optimis 0,005. Split acak penuh (D2) bahkan memberi test SRC 0,896 karena 81%
    postingan test berasal dari user yang sudah dikenal. Angka seperti ini tidak mencerminkan prediksi postingan baru.
-3. Fitur terpenting: riwayat user (`user_te_mean`, `user_te_min`), Subcategory, jumlah tag. Di test, user lama
-   SRC 0,84 vs **user baru hanya 0,54** → informasi konten (gambar & teks, notebook 03) paling dibutuhkan untuk user baru.
+4. Fitur terpenting: riwayat user (`user_te_mean`, `uh_recent5`, `user_te_min`), Subcategory, jumlah tag. Di test, user
+   lama SRC 0,851 vs **user baru hanya 0,594** → informasi konten (gambar & teks, notebook 03) paling dibutuhkan untuk
+   user baru.
 """)
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={
