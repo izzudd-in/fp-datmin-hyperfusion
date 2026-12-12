@@ -108,8 +108,15 @@ Final Project mata kuliah Data Mining, **Kelompok 2, 5 orang**. Ketentuan dosen:
       (3) 06: model neural **3 seed per fold** dirata-rata (`NN_SEEDS`); (4) tabel 06 menambah baris pembanding
       "(nb04) LightGBM parameter default". Diuji di data tiruan (venv scratchpad, sel 04→07 dieksekusi). Ringkasan 03–07
       diberi banner `STALE` (nbcommon) karena angkanya dari run lama: **setelah run baru, isi ulang angka & hapus banner**.
+- [x] 2026-12-12: di-push ke GitHub `main` (commit 46935d1 app + nb08, f0118d1 notebook untuk Colab pribadi).
+      **Draf laporan** dibuat sebagai Claude Doc: https://claude.ai/artifact/JdK6Ya8VieaNVmdGkeLPg5 (Bab 1–4, Bab 6 saran,
+      daftar pustaka 20 referensi via Scite, lampiran jobdesk, diagram alur). Belum terisi: Abstrak, Bab 5 (tabel kosong,
+      tunggu run), Kesimpulan, nama anggota, screenshot Streamlit. Referensi LightGBM & SMOGN tidak terverifikasi Scite
+      (tanpa DOI); isi Wang dkk. 2023 & Liu dkk. 2023 hanya dari judul (teks terkunci lisensi).
+      04/05/06 boleh paralel: folder bersama (features/models/preds/reports/figures) sudah dibuat 02; tiap notebook punya
+      subfolder figur sendiri; kalau PNG hilang, jalankan ulang notebook itu (hasil di-cache pkl).
 - [ ] **Berikutnya:** user jalankan 00 → 08 satu per satu di Colab pribadi; perbaiki error; isi ulang Ringkasan 03–07
-      + teks app; lalu laporan.
+      + teks app + Bab 5/Abstrak/Kesimpulan laporan dari `reports/*.csv`.
 
 User ingin **merancang dulu, belum training**. Training dijalankan di **Google Colab Pro** (GPU). User minta **EDA dan
 preprocessing benar-benar bagus**, dan **pemilihan/setting model juga solid**. Output kode: **notebook .ipynb**.
